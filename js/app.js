@@ -73,7 +73,8 @@ function tick(now) {
     }
     size(v.cv); v.clock = calm ? 0 : clock; // the figures fade across the loop point rather than snapping back
     v.alpha = v.play ? Math.min(1, Math.max(0, (v.clip.total + 500 - v.t) / 220), v.t / 160 + .05) : 1;
-    if (!Rig.draw(v.cv, v)) { v.cv.replaceWith(Object.assign(document.createElement('p'), { textContent: 'This browser cannot draw the 3D figures. The written steps still cover the whole move.', className: 'lead' })); views = views.filter(x => x !== v); break; }
+    const drawn = Rig.draw(v.cv, v); if (drawn === 'later') { v.dirty = true; break; } // no graphics just now: what is on screen stays
+    if (!drawn) { v.cv.replaceWith(Object.assign(document.createElement('p'), { textContent: 'This browser cannot draw the 3D figures. The written steps still cover the whole move.', className: 'lead' })); views = views.filter(x => x !== v); break; }
     if (v.cv.classList.contains('wait')) { v.cv.classList.remove('wait'); v.cv.style.background = ''; }
     v.onframe && v.onframe(v);
   }

@@ -306,8 +306,14 @@ const Rig = (() => {
   }
 
   // Setting up takes a second or more on a slow phone, so it can be done a few milliseconds at a time with warm(); drawing before that finishes it in one go.
-  let work = null, set = false;
-  function warm(ms) { if (set || !ok) return true; work = work || setUp(); const end = performance.now() + ms; do { const r = work.next(); if (r.done) { set = true; ok = r.value; return true; } } while (performance.now() < end); return false; }
+  let work = null, set = false, had = false, lost = false, retry = 0;
+  /* Phones take the graphics away from a page in the background, and do not always give them back. The last frame stays on screen,
+     and once the page is in view again everything is built afresh with a new connection, trying again every two seconds if refused. */
+  function warm(ms) {
+    if (lost) { if (document.hidden || performance.now() < retry) return false; lost = set = false; work = null; try { renderer.dispose(); } catch (e) { /* it is gone already */ } }
+    if (set || !ok) return true; work = work || setUp(); const end = performance.now() + ms;
+    do { const r = work.next(); if (!r.done) continue; if (!r.value && had) { lost = true; retry = performance.now() + 2000; return false; } set = true; ok = r.value; had = had || ok; return true; } while (performance.now() < end); return false;
+  }
   const init = () => warm(Infinity) && ok;
   function* setUp() {
     if (!ok || !(T = window.THREE)) return false;
@@ -821,7 +827,8 @@ const Rig = (() => {
 
   // Draw one view into a 2D canvas. view: {clip, t, clock, az, el, zoom, solo, mirror, floor, shift, alpha}
   function draw(cv, view) {
-    if (!set && !init()) return false; if (!ok) return false;
+    if ((lost || !set) && !init()) return had && 'later'; if (!ok) return false;
+    if (renderer.getContext().isContextLost()) { lost = true; retry = performance.now() + 300; return 'later'; }
     const w = cv.width, h = cv.height; if (!w || !h) return true;
     const cur = renderer.getSize(new T.Vector2()); if (cur.x !== w || cur.y !== h) renderer.setSize(w, h, false);
     const { A, B, s } = (view.clip.fix ? state : posed)(view.clip, view.t, view.clock || 0);
