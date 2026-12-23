@@ -17,13 +17,14 @@ if (process.argv[2] === '--check') {
   await p.goto('http://localhost:8123/#glossary');
   const made = await p.evaluate(async () => {
     const out = [], canvas = (width, height) => Object.assign(document.createElement('canvas'), { width, height });
-    const shoot = async (m, w, h) => { // drawn at twice the size, then scaled down for smooth edges
+    const shoot = async (m, w, h, zoom = 1) => { // drawn at twice the size, then scaled down for smooth edges
       const big = canvas(w * 2, h * 2), cv = canvas(w, h), g = cv.getContext('2d');
-      Rig.prepare(m); Rig.draw(big, { clip: m, t: Rig.still(m), az: m.cam[0], el: m.cam[1] });
+      Rig.prepare(m); Rig.draw(big, { clip: m, t: Rig.still(m), az: m.cam[0], el: m.cam[1], zoom });
       g.imageSmoothingQuality = 'high'; g.drawImage(big, 0, 0, w, h);
       const blob = await new Promise(r => cv.toBlob(r, 'image/webp', .82));
       return [...new Uint8Array(await blob.arrayBuffer())];
     };
+    out.push(['hero', await shoot(MOVES.highkick, 1664, 640, 1.04)]); // the wide first screen, with the first move the home page plays
     for (const m of Object.values(MOVES)) {
       out.push([m.id, await shoot(m, 520, 390)]);
       if (m.p === 'position') out.push([m.id + '-map', await shoot(m, 300, 200)]);

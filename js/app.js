@@ -64,6 +64,7 @@ function tick(now) {
     size(v.cv); v.clock = calm ? 0 : clock; // the figures fade across the loop point rather than snapping back
     v.alpha = v.play ? Math.min(1, Math.max(0, (v.clip.total + 500 - v.t) / 220), v.t / 160 + .05) : 1;
     if (!Rig.draw(v.cv, v)) { v.cv.replaceWith(Object.assign(document.createElement('p'), { textContent: 'This browser cannot draw the 3D figures. The written steps still cover the whole move.', className: 'lead' })); views = views.filter(x => x !== v); break; }
+    if (v.cv.classList.contains('wait')) { v.cv.classList.remove('wait'); v.cv.style.background = ''; }
     v.onframe && v.onframe(v);
   }
   requestAnimationFrame(tick);
@@ -82,6 +83,7 @@ const stageHTML = label => `<div class="stage"><canvas id="stage" role="img" ari
   <button class="tool" id="sound" aria-pressed="false">Sound</button><button class="tool" id="mirror" aria-pressed="false">Mirror</button><button class="tool" id="solo" aria-pressed="false">Red only</button></div></div>`;
 function stage(clip, onstep) {
   const cv = $('#stage'), scrub = $('#scrub'), v = { cv, clip, t: 0, az: clip.cam[0], el: clip.cam[1], speed: 1, play: !calm, dirty: true, sound: true };
+  if (!simple && MOVES[clip.id] === clip) { const far = a => Rig.frame(clip, ...clip.cam, a).d; cv.classList.add('wait'); cv.style.background = `var(--mat) url(img/${clip.id}.webp) center/auto ${100 * far(4 / 3) / far(cv.clientWidth / cv.clientHeight || 4 / 3)}% no-repeat`; } // the ready-made picture, at the size the camera will draw it, until the first frame is ready
   let step = -1; const marks = () => v.clip.keys.map((k, i) => ({ k, i })).filter(x => x.k.t);
   const setPlay = p => { v.play = p; v.dirty = true; const b = $('#toggle'); b.innerHTML = p ? ICON.pause : ICON.play; b.setAttribute('aria-label', p ? 'Pause' : 'Play'); };
   const ticks = () => { $('#ticks').innerHTML = marks().map(({ i }) => { const p = v.clip.marks[i].b / v.clip.total; return `<i style="left:calc(9px + (100% - 18px) * ${p.toFixed(4)})"></i>`; }).join(''); };
@@ -104,7 +106,7 @@ function stage(clip, onstep) {
   cv.onpointermove = e => { if (!drag) return; v.az -= (e.clientX - drag[0]) * .5 * (v.mirror ? -1 : 1); v.el = Math.max(-2, Math.min(88, v.el + (e.clientY - drag[1]) * .35)); drag = [e.clientX, e.clientY]; v.dirty = true; };
   cv.onpointerup = cv.onpointercancel = () => drag = null;
   cv.onkeydown = e => { const a = { ArrowLeft: () => jump(-1), ArrowRight: () => jump(1), ' ': () => setPlay(!v.play), ArrowUp: () => v.el = Math.min(88, v.el + 8), ArrowDown: () => v.el = Math.max(-2, v.el - 8) }[e.key]; if (a) { e.preventDefault(); a(); v.dirty = true; } };
-  ticks(); setPlay(v.play); views.push(v); return v;
+  ticks(); setPlay(v.play); if (clip.marks) v.onframe(); views.push(v); return v; // the first step's words are there before the first frame is
 }
 
 /* ---------- pages ---------- */
@@ -114,7 +116,7 @@ function home() {
   main.innerHTML = `<section class="band on-yellow hero"><div class="say"><h1 tabindex="-1">See how every move works, and what beats it</h1>
     <p class="lead">${all.length} positions, strikes, takedowns and submissions from the eight arts behind modern MMA. Turn each one around, slow it down and step through it.</p>
     <div class="go">${todo ? `<a class="btn solid" href="#${todo}">${learned.size ? 'Continue: ' + MOVES[todo].n : 'Start with the stance'}</a>` : ''}<a class="btn" href="#moves">Browse all moves</a></div></div>
-    <div class="pic"><canvas id="reel" role="img" aria-label="Two animated fighters demonstrating moves"></canvas><div class="now"><button id="hush"></button><a id="now" href="#highkick"></a></div></div></section>
+    <div class="pic"><canvas id="reel"${simple ? '' : ' class="wait"'} role="img" aria-label="Two animated fighters demonstrating moves"></canvas><div class="now"><button id="hush"></button><a id="now" href="#highkick"></a></div></div></section>
   <section class="band"><div class="head"><h2>Eight arts, one sport</h2><p>Each brings something the others lack, and each has to change once the rules allow everything.</p></div>
     <div class="styles">${STYLES.map(s => `<a href="#style-${s.id}">${pic(s.show)}<div><h3>${s.n}</h3><p>${s.line}</p></div></a>`).join('')}</div></section>
   <section class="band tint"><div class="head"><h2>Where every exchange begins</h2><p>Know the ten positions first. Every technique starts in one and ends in another.</p></div>
@@ -128,7 +130,7 @@ function home() {
   <section class="band blue"><div class="two"><div><h2>Put strikes together</h2><p class="lead">Queue up punches, kicks and a takedown, then watch them flow as one sequence.</p><div class="go"><a class="btn" style="border-color:#fff" href="#combos">Build a combination</a></div></div>
     <div><h2>Name the counter</h2><p class="lead">Watch the attack and pick the answer before your opponent does.</p><div class="go"><a class="btn" style="border-color:#fff" href="#quiz">Take the quiz</a></div></div></div></section>`;
   let i = 0; const label = () => { $('#now').textContent = 'Now showing: ' + MOVES[reel[i]].n; $('#now').href = '#' + reel[i]; }; label();
-  const m = MOVES[reel[0]], v = { cv: $('#reel'), clip: m, t: calm ? still(m) : 0, az: m.cam[0], el: m.cam[1], speed: .8, play: !calm, dirty: true, sound: true, get zoom() { return innerWidth > 640 ? 1.04 : 1; }, get shift() { return innerWidth > 640 ? [.22, 0] : null; } };
+  const m = MOVES[reel[0]], v = { cv: $('#reel'), clip: m, t: calm || !arrived ? still(m) : 0, az: m.cam[0], el: m.cam[1], speed: .8, play: !calm, dirty: true, sound: true, get zoom() { return innerWidth > 640 ? 1.04 : 1; }, get shift() { return innerWidth > 640 ? [.22, 0] : null; } };
   const hush = $('#hush'), say = () => { hush.textContent = Sound.blocked ? 'Tap for sound' : Sound.on ? 'Sound on' : 'Sound off'; hush.setAttribute('aria-label', Sound.on && !Sound.blocked ? 'Turn sound off' : 'Turn sound on'); }; hush.onclick = () => Sound.toggle(); Sound.listen(say);
   v.onloop = () => { i = (i + 1) % reel.length; v.clip = MOVES[reel[i]]; [v.az, v.el] = v.clip.cam; label(); }; views.push(v);
 }
