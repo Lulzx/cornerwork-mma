@@ -377,23 +377,25 @@ const Rig = (() => {
   }
   /* A combination is made from the finished films of its moves, so each part is exactly the motion of that move on its own.
      A move ends back in stance; its last frames melt into the opening stance of the next, over longer when the two are further apart. */
-  const PAUSE = 110; // the longest a pose is held on the way through a combination; alone, a move waits longer so it can be studied
+  const PAUSE = 50, LONG = 110; // the longest a pose is held on the way through a combination; alone, a move waits longer so it can be studied
   // where a move's own film should be read, at a time in its shortened version: holds are hurried through, starting and ending at normal speed
   const hurry = m => {
-    const cuts = []; let saved = 0; m.keys.forEach((k, i) => { const q = m.marks[i], h = q.c - q.b; if (i && i < m.keys.length - 1 && h > PAUSE) { const cut = Math.floor((h - PAUSE) * HZ / 1000) * 1000 / HZ; if (cut > 0) { cuts.push({ at: q.b - saved, b: q.b, h, p: h - cut }); saved += cut; } } });
+    const cuts = [], PAUSE_ = m.p === 'takedown' ? LONG : PAUSE; let saved = 0; m.keys.forEach((k, i) => { const q = m.marks[i], h = q.c - q.b; if (i && i < m.keys.length - 1 && h > PAUSE_) { const cut = Math.floor((h - PAUSE_) * HZ / 1000) * 1000 / HZ; if (cut > 0) { cuts.push({ at: q.b - saved, b: q.b, h, p: h - cut }); saved += cut; } } });
     return { cuts, short: t => t - cuts.reduce((s, c) => s + (t <= c.b ? 0 : t >= c.b + c.h ? c.h - c.p : (t - c.b) * (1 - c.p / c.h)), 0),
       own: t => { let r = t; for (const c of cuts) { if (t < c.at) break; const u = (t - c.at) / c.p, e = c.p / c.h; if (u >= 1) r += c.h - c.p; else { r = c.b + c.h * (((2 * e - 2) * u + 3 - 3 * e) * u * u + e * u); break; } } return r; } };
   };
+  const EARLY = .7, INTO = 16, LAP = 18, ROOM = .8, HEAVY = 6, KICKS = new Set(['lowkick', 'highkick', 'teep', 'sidekick']); // a punch hands over this far before it is home, as the next one loads; a kicking foot comes down first
   const REACH = 50; // extra frames of melting for each metre between the two poses
   function join(moves) {
-    const keys = [], marks = [], parts = [], ms = 1000 / HZ; let at = 0, lap = 0; // at: the frame of the joined film where the next part starts
+    const keys = [], marks = [], parts = [], ms = 1000 / HZ; let at = 0, lap = 0, into = 0; // at: the frame of the joined film where the next part starts
     const apart = (p, k) => Math.max(...['a', 'b'].flatMap(w => ['hip', 'neck', 'lf', 'rf', 'lh', 'rh'].map(j => [p[w][j], k[w][j]]).filter(([x, y]) => x && y && typeof x[0] === 'number' && typeof y[0] === 'number').map(([x, y]) => V.len(V.sub(x, y)))));
     moves.forEach((m, n) => {
-      if (!m.marks) timing(m); const { short, own } = hurry(m), next = moves[n + 1], last = m.keys.length - 1, from = Math.max(0, Math.floor(m.marks[1].a / ms) - (n ? lap : 30)), off = (at - from) * ms;
-      const soon = next ? Math.min(26, 8 + Math.round(apart(m.keys[last], next.keys[0]) * REACH)) : 0, to = next ? Math.round(short(m.marks[last].b) / ms) + soon - 8 : Math.ceil(short(m.total) / ms) + 2;
-      if (n) marks[marks.length - 1].c = m.marks[1].a + off;
+      if (!m.marks) timing(m); const { short, own } = hurry(m), next = moves[n + 1], last = m.keys.length - 1, from = Math.max(0, Math.floor(m.marks[1].a / ms) - (n ? lap - into : 30)), off = (at - from) * ms;
+      const soon = next ? Math.min(26, LAP + (m.id === 'overhand' || next.p === 'takedown' ? HEAVY : 0) + Math.round(apart(m.keys[last], next.keys[0]) * REACH)) : 0, home = short(m.marks[last].b) / ms, away = short(m.marks[last].a) / ms, to = next ? Math.round(Math.max(away + 1, home - 8 - (KICKS.has(m.id) ? 0 : EARLY * (home - away)))) + soon : Math.ceil(short(m.total) / ms) + 2;
+      if (n) { const q = marks[marks.length - 1]; q.c = short(m.marks[1].a) + off; q.b = Math.min(q.b, q.c); q.a = Math.min(q.a, q.b); }
       m.keys.forEach((k, i) => { if (n && !i) return; const q = { a: short(m.marks[i].a), b: short(m.marks[i].b), c: short(m.marks[i].c) }; keys.push({ ...k, of: n, src: m.id, t: k.t && m.n, say: next ? 0 : k.say }); marks.push(i ? { a: q.a + off, b: q.b + off, c: q.c + off } : { a: 0, b: 0, c: q.c + off }); });
       parts.push({ m, from, to, at, own, lap: n ? lap : 0 }); at += to - from - soon; lap = soon;
+      if (next) { if (!next.marks) timing(next); const blow = next.keys.findIndex(k => k.hit), room = (next.marks[blow < 0 ? 1 : blow].b - next.marks[1].a) / ms; into = KICKS.has(m.id) ? 0 : Math.max(0, Math.min(INTO, lap - 4, Math.floor(room * ROOM))); } // the next punch starts to load while this one is still coming back
     });
     return { keys, marks, parts, total: marks[marks.length - 1].c };
   }
