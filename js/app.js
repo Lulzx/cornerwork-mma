@@ -84,6 +84,15 @@ addEventListener('resize', () => { $$('canvas[data-m]').forEach(cv => { if (cv.d
 
 const passed = new Set((() => { try { return JSON.parse(localStorage.getItem('cornerwork.checked')) || []; } catch { return []; } })()); // guides whose questions were all answered right
 const mix = a => a.map(x => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+/* What each quiz question is waiting for: [times right in a row, the day it is due]. A miss comes back in the next quiz, then
+   1, 3, 7, 21 and 60 days later for as long as it is answered right. A question right the first time waits a week. */
+const memo = (() => { try { const m = JSON.parse(localStorage.getItem('cornerwork.recall')); return Object.fromEntries(Object.entries(m || {}).filter(([, v]) => Array.isArray(v) && v.every(Number.isFinite))); } catch { return {}; } })(), GAPS = [0, 1, 3, 7, 21, 60];
+const today = () => Math.floor((Date.now() - new Date().getTimezoneOffset() * 6e4) / 864e5), due = key => !!memo[key] && memo[key][1] <= today(), slipped = key => due(key) && memo[key][0] < 3;
+const recall = (key, ok) => { const was = memo[key], n = !ok ? 0 : !was ? 3 : due(key) ? Math.min(was[0] + 1, 5) : was[0]; if (!ok || !was || due(key)) memo[key] = [n, today() + GAPS[n]]; try { localStorage.setItem('cornerwork.recall', JSON.stringify(memo)); } catch {} };
+// ten questions: those missed before, then those due again, then new ones, then whatever comes due soonest. No two share a subject
+const draw = items => { const had = new Set(), rank = ({ key }) => slipped(key) ? 0 : due(key) ? 1 : !memo[key] ? 2 : 3 + memo[key][1] / 1e6; return mix(mix(items).sort((a, b) => rank(a) - rank(b)).filter(x => !had.has(x.of) && had.add(x.of)).slice(0, 10)); };
+const owed = pre => { const n = Object.keys(memo).filter(k => k.startsWith(pre) && slipped(k)).length; return n ? ` ${n === 1 ? 'One you missed is' : n + ' you missed are'} ready to try again.` : ''; };
+const before = key => slipped(key) ? ' You missed this one before.' : '';
 // one question with its answers; `done` hears whether the choice was right
 function pose(host, [q, right, wrong, , why], more, done) {
   const h = host.id === 'one' ? 'h2' : 'h3'; // one level below the heading it sits under
@@ -155,7 +164,7 @@ function home() {
     <div class="go"><a class="btn solid" href="#guides">See all ${GUIDES.length} guides</a><a class="btn" href="#glossary">Open the glossary</a></div></section>
   <section class="band blue"><div class="two three"><div><h2>Put strikes together</h2><p class="lead">Queue up punches, kicks and a takedown, then watch them flow as one sequence.</p><div class="go"><a class="btn" style="border-color:#fff" href="#combos">Build a combination</a></div></div>
     <div><h2>Train rounds</h2><p class="lead">A bell, a clock and a voice calling combinations while you shadow-box or hit a bag.</p><div class="go"><a class="btn" style="border-color:#fff" href="#rounds">Set up your rounds</a></div></div>
-    <div><h2>Name the counter</h2><p class="lead">Watch the attack and pick the answer before your opponent does.</p><div class="go"><a class="btn" style="border-color:#fff" href="#quiz">Take the quiz</a></div></div></div></section>`;
+    <div><h2>Name the counter</h2><p class="lead">Watch the attack and pick the answer before your opponent does.${owed('c:')}</p><div class="go"><a class="btn" style="border-color:#fff" href="#quiz">Take the quiz</a></div></div></div></section>`;
   let i = 0; const label = () => { $('#now').textContent = 'Now showing: ' + MOVES[reel[i]].n; $('#now').href = '#' + reel[i]; }; label();
   const m = MOVES[reel[0]], v = { cv: $('#reel'), clip: m, t: calm || !arrived ? still(m) : 0, az: m.cam[0], el: m.cam[1], speed: .8, play: !calm, dirty: true, sound: true, get zoom() { return innerWidth > 640 ? 1.04 : 1; }, get shift() { return innerWidth > 640 ? [.22, 0] : null; } };
   const hush = $('#hush'), say = () => { hush.textContent = Sound.blocked ? 'Tap for sound' : Sound.on ? 'Sound on' : 'Sound off'; hush.setAttribute('aria-label', Sound.on && !Sound.blocked ? 'Turn sound off' : 'Turn sound on'); }; hush.onclick = () => Sound.toggle(); Sound.listen(say);
@@ -166,7 +175,7 @@ const filter = { p: '', d: '', lv: '', q: '' }; let refine = false;
 function library(d) {
   if (!refine) Object.assign(filter, { p: '', lv: '', q: '' }); refine = false; // old filters must not empty a page opened from a link
   filter.d = d || ''; const s = style[d];
-  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">${s ? s.n : 'All moves'}</h1><p class="lead">${s ? s.line : 'Point at a card to play it. Open it for steps, mistakes and counters.'}</p>
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">${s ? s.n : 'All moves'}</h1><p class="lead">${s ? s.line : `${matchMedia('(hover:hover)').matches ? 'Point at a card to play it. Open it' : 'Open a card'} for the full animation, steps, mistakes and counters.`}</p>
     ${s ? `<div class="about"><div><h2>What it brings to MMA</h2><p>${s.wins}</p></div><div><h2>What it has to add</h2><p>${s.needs}</p></div></div>` : ''}
     <div class="filters"><div class="find"><input id="q" type="search" placeholder="Search, for example choke or knee" aria-label="Search moves" value="${filter.q.replace(/"/g, '&quot;')}">
       <select id="d" aria-label="Martial art"><option value="">Every art</option>${STYLES.map(x => `<option value="${x.id}" ${x.id === d ? 'selected' : ''}>${x.n}</option>`).join('')}</select>
@@ -245,21 +254,24 @@ function combos() {
 }
 
 function quiz() {
-  const pool = mix(all.filter(m => m.p !== 'position')).slice(0, 10); let n = 0, score = 0, v;
+  // answers that are standing positions are left out: nothing else on offer could look as likely
+  const pool = draw(all.filter(m => m.p !== 'position').flatMap(m => m.ctr.filter(c => c[0] !== m.id && !['clinch', 'overunder'].includes(c[0])).map(c => ({ m, c, of: m.id, key: `c:${m.id}>${c[0]}` })))), missed = []; let n = 0, v;
   main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Name the counter</h1><p class="lead" id="ask"></p><p>Prefer questions about rules, tactics and training? <a href="#know">Take the knowledge quiz</a></p><div class="play">${stageHTML('The attack to answer')}<div><p id="score" style="font-weight:800"></p><div class="opts" id="opts"></div><div class="why" id="why" role="status"></div></div></div></section>`;
   const ask = () => {
-    const m = pool[n], [right, why] = mix(m.ctr.filter(c => c[0] !== m.id))[0], bad = new Set([m.id, right, ...m.ctr.map(c => c[0]), ...m.next]);
-    // wrong answers come from a different starting place, so they cannot also be right
+    const { m, c: [right, why], key } = pool[n], again = before(key), tally = seen => { $('#score').textContent = `Question ${n + 1} of ${pool.length}. ${seen - missed.length} right so far.${again}`; }, bad = new Set([m.id, right, ...m.ctr.map(c => c[0]), ...m.next]);
+    // the best wrong answer is a move this very attack beats: likely, but wrong, and its own page says why. The rest start from a different place, so they cannot also be right
+    const loses = x => x.ctr.find(c => c[0] === m.id), kin = x => x.p === MOVES[right].p ? 0 : 1;
     const pos = MOVES[right].p === 'position'; // a lone position among moves would give the answer away
-    const far = mix(all.filter(x => !bad.has(x.id) && (pos ? x.p === 'position' && x.id !== m.from && x.id !== m.to : x.p !== 'position' && x.from !== m.from && x.from !== m.to))).slice(0, 3).map(x => x.id);
-    $('#ask').textContent = `Red uses the ${low(m.n)}. Pick blue’s best answer.`; $('#score').textContent = `Question ${n + 1} of ${pool.length}. ${score} right so far.`; $('#why').innerHTML = '';
+    const near = pos ? [] : mix(all.filter(x => x.p !== 'position' && !m.ctr.some(c => c[0] === x.id) && x.id !== m.id && loses(x))).slice(0, 3).map(x => x.id); near.forEach(id => bad.add(id));
+    const far = near.concat(mix(all.filter(x => !bad.has(x.id) && (pos ? x.p === 'position' && x.id !== m.from && x.id !== m.to : x.p !== 'position' && x.from !== m.from && x.from !== m.to))).sort((a, b) => kin(a) - kin(b)).map(x => x.id)).slice(0, 3);
+    $('#ask').textContent = `Red uses the ${low(m.n)}. Pick blue’s best answer.`; tally(n); $('#why').innerHTML = '';
     v ? v.load(m) : v = stage(m);
     $('#opts').innerHTML = mix([right, ...far]).map(id => `<button data-o="${id}">${MOVES[id].n}</button>`).join('');
     $$('[data-o]').forEach(b => b.onclick = () => {
-      const ok = b.dataset.o === right; if (ok) score++; $$('[data-o]').forEach(x => { x.disabled = true; if (x.dataset.o === right) x.classList.add('yes'); else if (x === b) x.classList.add('no'); });
-      $('#score').textContent = `Question ${n + 1} of ${pool.length}. ${score} right so far.`;
-      $('#why').innerHTML = `<p><strong>${ok ? 'Right.' : `It is the ${low(MOVES[right].n)}.`}</strong> ${why}</p><div class="go"><button class="btn solid" id="more">${n + 1 < pool.length ? 'Next question' : 'See your score'}</button><a class="btn" href="#${right}">Study this counter</a></div>`;
-      $('#more').onclick = () => { if (++n < pool.length) return ask(); $('#ask').textContent = `You got ${score} of ${pool.length}. ${score > 7 ? 'You see it coming.' : 'Look at the “What beats it” section on any move, then try again.'}`; $('#opts').innerHTML = ''; $('#score').textContent = ''; $('#why').innerHTML = '<button class="btn solid" id="again">Play again</button>'; $('#again').onclick = route; }; $('#more').focus({ preventScroll: true });
+      const ok = b.dataset.o === right, trap = !ok && loses(MOVES[b.dataset.o]); recall(key, ok); if (!ok) missed.push(pool[n]); $$('[data-o]').forEach(x => { x.disabled = true; if (x.dataset.o === right) x.classList.add('yes'); else if (x === b) x.classList.add('no'); });
+      tally(n + 1);
+      $('#why').innerHTML = `<p><strong>${ok ? 'Right.' : `It is the ${low(MOVES[right].n)}.`}</strong> ${why}</p>${trap ? `<p><strong>Why not the ${low(MOVES[b.dataset.o].n)}?</strong> ${trap[1]}</p>` : ''}<div class="go"><button class="btn solid" id="more">${n + 1 < pool.length ? 'Next question' : 'See your score'}</button><a class="btn" href="#${right}">Study this counter</a></div>`;
+      $('#more').onclick = () => { if (++n < pool.length) return ask(); $('#ask').textContent = `You got ${pool.length - missed.length} of ${pool.length}. ${missed.length ? 'The ones you missed come back first next time.' : 'You see it coming.'}`; $('#opts').innerHTML = ''; $('#score').textContent = ''; $('#why').innerHTML = `${missed.length ? `<ul class="found">${missed.map(({ m, c }) => `<li><a href="#${m.id}"><b>${m.n}</b><span>Answer: ${low(MOVES[c[0]].n)}</span></a></li>`).join('')}</ul>` : ''}<button class="btn solid" id="again">Play again</button>`; $('#again').onclick = route; }; $('#more').focus({ preventScroll: true });
     });
   };
   ask();
@@ -282,16 +294,16 @@ const terms = list => `<dl class="terms">${list.map(([t, d, to]) => `<div><dt>${
 let asked = '';
 // ten questions, each from a different guide
 function know() {
-  const pool = mix(GUIDES).slice(0, 10).map(g => ({ g, c: mix(CHECKS[g.id])[0] })), missed = []; let n = 0;
+  const pool = draw(GUIDES.flatMap(g => CHECKS[g.id].map((c, i) => ({ g, c, of: g.id, key: `k:${g.id}/${i}` })))), missed = []; let n = 0;
   main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">What do you know?</h1><p class="lead" id="ask">Ten questions from the guides: rules, tactics, training and staying healthy.</p><div class="know"><p id="score"></p><div id="one"></div></div></section>`;
-  const tally = seen => { $('#score').textContent = `Question ${n + 1} of ${pool.length}. ${seen - missed.length} right so far.`; };
+  let again = ''; const tally = seen => { $('#score').textContent = `Question ${n + 1} of ${pool.length}. ${seen - missed.length} right so far.${again}`; };
   const next = () => {
-    const { g, c } = pool[n], last = n + 1 === pool.length;
+    const { g, c, key } = pool[n], last = n + 1 === pool.length; again = before(key);
     pose($('#one'), c, `<div class="go"><button class="btn solid" id="more">${last ? 'See your score' : 'Next question'}</button><a class="btn" href="#guide-${g.id}/${c[3]}">Read about this</a></div>`, ok => {
-      if (!ok) missed.push(pool[n]); tally(n + 1); $('#more').focus({ preventScroll: true });
+      recall(key, ok); if (!ok) missed.push(pool[n]); tally(n + 1); $('#more').focus({ preventScroll: true });
       $('#more').onclick = () => {
         if (!last) { n++; next(); return $('#one h2').focus({ preventScroll: true }); }
-        const s = pool.length - missed.length; $('#score').textContent = ''; $('#ask').textContent = `You got ${s} of ${pool.length}. ${missed.length ? 'These parts answer the ones you missed.' : 'Nothing missed.'}`;
+        const s = pool.length - missed.length; $('#score').textContent = ''; $('#ask').textContent = `You got ${s} of ${pool.length}. ${missed.length ? 'These parts answer the ones you missed, and those questions come back first next time.' : 'Nothing missed.'}`;
         $('#one').innerHTML = `${missed.length ? `<ul class="found">${missed.map(({ g, c }) => `<li><a href="#guide-${g.id}/${c[3]}"><b>${g.n}</b><span>${g.s[c[3] - 1][0]}</span></a></li>`).join('')}</ul>` : ''}<div class="go"><button class="btn solid" id="again">Ten more questions</button><a class="btn" href="#quiz">Name the counter</a></div>`;
         $('#again').onclick = know; $('#again').focus({ preventScroll: true });
       };
@@ -302,7 +314,7 @@ function know() {
 }
 function guides(keepAsked) {
   if (!keepAsked) asked = '';
-  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Learn the sport</h1><p class="lead">${GUIDES.length} short guides on everything around the moves: rules, scoring, distance, defence, control, training and staying healthy. Plus ${GLOSSARY.length} words explained.${passed.size ? ` You have answered every question right in ${passed.size} of them.` : ' Each guide ends with three questions.'}</p>
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Learn the sport</h1><p class="lead">${GUIDES.length} short guides on everything around the moves: rules, scoring, distance, defence, control, training and staying healthy. Plus ${GLOSSARY.length} words explained.${passed.size ? ` You have answered every question right in ${passed.size} of them.` : ' Each guide ends with three questions.'}${owed('k:')}</p>
     <div class="filters"><div class="find"><input id="gq" type="search" placeholder="Search, for example gloves or fence" aria-label="Search guides and glossary" value="${esc(asked)}"><a class="btn" href="#glossary">Open the glossary</a><a class="btn" href="#know">Test what you know</a></div></div></section><div id="shelf"></div>`;
   const show = () => {
     const w = asked.trim().toLowerCase().split(/\s+/).filter(Boolean), all = t => w.every(x => t.toLowerCase().includes(x));
@@ -326,7 +338,7 @@ function reading(g) {
     <div class="go"><a class="btn solid" href="#guide-${next.id}">Next guide: ${next.n}</a><a class="btn" href="#guides">All guides</a></div></article></div></section>
   <section class="band tint"><div class="head"><h2>See it move</h2><p>The animations that go with this guide.</p></div><div class="grid">${g.see.map(id => card(id)).join('')}</div></section>`;
   const marks = []; CHECKS[g.id].forEach((c, i, all) => pose($('#ask-' + i), c, `<p><a href="#guide-${g.id}/${c[3]}">Read that part again</a></p>`, ok => {
-    marks.push(ok); if (marks.length < all.length) return; const s = marks.filter(Boolean).length;
+    recall(`k:${g.id}/${i}`, ok); marks.push(ok); if (marks.length < all.length) return; const s = marks.filter(Boolean).length;
     $('#mark').textContent = `You got ${s} of ${all.length}.${s === all.length ? ' This guide is now marked on the Learn page.' : ' Come back and try again after another read.'}`;
     if (s === all.length) { passed.add(g.id); try { localStorage.setItem('cornerwork.checked', JSON.stringify([...passed])); } catch {} }
   }));
