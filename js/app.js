@@ -270,11 +270,11 @@ const guide = Object.fromEntries(GUIDES.map(g => [g.id, g]));
 const link = t => t.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, '<a href="#$1">$2</a>'), plain = t => t.replace(/\[\[[^|\]]+\||\]\]|<[^>]+>/g, '');
 const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const part = (x, name) => {
-  if (typeof x === 'string') return `<p>${link(x)}</p>`; if (x.warn) return `<p class="note">${x.warn}</p>`;
-  if (x.t) { const [head, ...rows] = x.t; return `<div class="table" tabindex="0" role="region" aria-label="${name}"><table><thead><tr>${head.map(c => c ? `<th scope="col">${c}</th>` : '<td></td>').join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${link(c)}</td>` : `<th scope="row">${link(c)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`; }
+  if (typeof x === 'string') return `<p>${link(x)}</p>`; if (Array.isArray(x.warn)) return `<div class="note"><p>${x.warn[0]}</p><ul>${x.warn[1].map(i => `<li>${i}</li>`).join('')}</ul><p>${x.warn[2]}</p></div>`; if (x.warn) return `<p class="note">${x.warn}</p>`;
+  if (x.t) { const [head, ...rows] = x.t; return `<div class="table${rows.every(r => r[0].length < 3) ? ' counted' : ''}" tabindex="0" role="region" aria-label="${name}"><table><thead><tr>${head.map(c => c ? `<th scope="col">${c}</th>` : '<td></td>').join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${link(c)}</td>` : `<th scope="row">${link(c)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`; }
   const tag = x.ol ? 'ol' : 'ul'; return `<${tag}>${x[tag].map(l => `<li>${link(l)}</li>`).join('')}</${tag}>`;
 };
-const flat = x => typeof x === 'string' ? x : x.warn || (x.t ? x.t.flat() : x.ul || x.ol).join(' ');
+const flat = x => typeof x === 'string' ? x : x.warn ? [x.warn].flat(2).join(' ') : (x.t ? x.t.flat() : x.ul || x.ol).join(' ');
 const pages = GUIDES.map(g => ({ g, s: g.s.map(([h, ...ps]) => [h, plain(ps.map(flat).join(' '))]) })); // plain text for searching
 const minutes = g => Math.max(2, Math.round(pages.find(x => x.g === g).s.reduce((n, s) => n + s[1].split(' ').length, 0) / 200));
 const guideCard = g => `<a class="card" href="#guide-${g.id}">${passed.has(g.id) ? '<span class="done">All right</span>' : ''}${pic(g.show)}<div><h3>${g.n}</h3><p>${g.line}</p></div></a>`;
