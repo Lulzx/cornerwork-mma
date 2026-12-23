@@ -150,7 +150,8 @@ function home() {
   <section class="band tint"><div class="head"><h2>Know the sport, not just the moves</h2><p>Short guides to the rules, scoring, tactics, training and staying healthy.</p></div>
     <div class="grid">${['how-fights-work', 'scoring', 'defence', 'ground', 'problems', 'solo', 'health', 'first-months'].map(id => guideCard(guide[id])).join('')}</div>
     <div class="go"><a class="btn solid" href="#guides">See all ${GUIDES.length} guides</a><a class="btn" href="#glossary">Open the glossary</a></div></section>
-  <section class="band blue"><div class="two"><div><h2>Put strikes together</h2><p class="lead">Queue up punches, kicks and a takedown, then watch them flow as one sequence.</p><div class="go"><a class="btn" style="border-color:#fff" href="#combos">Build a combination</a></div></div>
+  <section class="band blue"><div class="two three"><div><h2>Put strikes together</h2><p class="lead">Queue up punches, kicks and a takedown, then watch them flow as one sequence.</p><div class="go"><a class="btn" style="border-color:#fff" href="#combos">Build a combination</a></div></div>
+    <div><h2>Train rounds</h2><p class="lead">A bell, a clock and a voice calling combinations while you shadow-box or hit a bag.</p><div class="go"><a class="btn" style="border-color:#fff" href="#rounds">Set up your rounds</a></div></div>
     <div><h2>Name the counter</h2><p class="lead">Watch the attack and pick the answer before your opponent does.</p><div class="go"><a class="btn" style="border-color:#fff" href="#quiz">Take the quiz</a></div></div></div></section>`;
   let i = 0; const label = () => { $('#now').textContent = 'Now showing: ' + MOVES[reel[i]].n; $('#now').href = '#' + reel[i]; }; label();
   const m = MOVES[reel[0]], v = { cv: $('#reel'), clip: m, t: calm || !arrived ? still(m) : 0, az: m.cam[0], el: m.cam[1], speed: .8, play: !calm, dirty: true, sound: true, get zoom() { return innerWidth > 640 ? 1.04 : 1; }, get shift() { return innerWidth > 640 ? [.22, 0] : null; } };
@@ -228,7 +229,7 @@ function chain(ids) { // join clips: skip each one's return to stance so strikes
   keys[0] = { ...keys[0], h: 500 }; return Rig.timing({ id: 'c-' + ids.join('-'), keys, cam: [22, 9], p: 'strike' });
 }
 function combos() {
-  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Combinations</h1><p class="lead">One strike hides the next. Add up to six moves; a takedown or spinning attack always goes last.</p>
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Combinations</h1><p class="lead">One strike hides the next. Add up to six moves; a takedown or spinning attack always goes last.</p><p>Ready to throw them yourself? <a href="#rounds">Train rounds with a caller</a></p>
     <div class="queue" id="queue" role="group" aria-label="Your combination"></div><div class="play" style="margin-top:12px">${stageHTML('Animation of your combination')}
     <div><h2 class="small">Add a move</h2><div class="links" style="margin-top:10px">${[...LINKS, ...ENDS].map(id => `<button class="chip" data-add="${id}">${MOVES[id].num ? MOVES[id].num + ' ' : ''}${MOVES[id].n}</button>`).join('')}</div>
     <h2 class="small" style="margin-top:26px">Or load a classic</h2><div class="links" style="margin-top:10px">${PRESETS.map((p, i) => `<button class="chip" data-pre="${i}">${p[0]}</button>`).join('')}<button class="chip" id="clear">Clear</button></div><p style="margin-top:18px" id="tip" role="status"></p></div></div></section>`;
@@ -339,12 +340,60 @@ function glossary() {
 }
 
 /* ---------- routing ---------- */
+/* A round timer that calls combinations, for shadow-boxing or a bag. Time is counted from the clock, not from ticks, so a slow phone cannot stretch a round. */
+const SAY = { slip: 'slip', check: 'check', hook: 'hook', uppercut: 'uppercut', bodyhook: 'body hook', highkick: 'head kick' }, call = id => SAY[id] || low(MOVES[id].n);
+const CALLS = {
+  box: ['jab', 'jab jab', 'jab cross', 'jab cross hook', 'jab cross bodyhook', 'cross hook cross', 'uppercut hook cross', 'jab overhand', 'slip cross', 'jab slip cross', 'jab cross slip cross', 'jab jab cross'],
+  kick: ['teep', 'jab lowkick', 'jab cross lowkick', 'cross hook lowkick', 'jab teep', 'jab cross highkick', 'check cross', 'jab check cross', 'check lowkick'],
+  mma: ['sprawl', 'jab cross sprawl', 'jab double', 'jab overhand double', 'cross hook sprawl', 'jab sprawl jab cross']
+};
+const DRILL = { n: ['Rounds', [[1, '1'], [3, '3'], [5, '5'], [8, '8']]], work: ['Round length', [[60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']]], rest: ['Rest', [[30, '30 s'], [60, '1 min']]], calls: ['Calls', [['box', 'Punches'], ['kick', 'Add kicks'], ['mma', 'Add takedowns and sprawls'], ['none', 'Timer only']]], pace: ['Time between calls', [[4, 'Easy'], [2.5, 'Steady'], [1.2, 'Fast']]] };
+const drill = { n: 3, work: 120, rest: 60, calls: 'box', pace: 4 }; try { const d = JSON.parse(localStorage.getItem('cornerwork.rounds')) || {}; for (const k in DRILL) if (DRILL[k][1].some(o => o[0] === d[k])) drill[k] = d[k]; } catch {}
+let leave = null; // what the open page has to stop before another one replaces it
+function rounds() {
+  main.innerHTML = `<section class="band on-yellow" id="ring"><h1 tabindex="-1">Rounds</h1><div id="setup"><p class="lead">A bell, a clock and a voice calling combinations. Prop the phone up, shadow-box or hit a bag, and answer each call.</p>
+    <div class="go"><button class="btn solid" id="begin">Start</button><button class="btn" data-hush></button></div><p id="total" style="margin-top:12px;font-weight:600" role="status"></p>
+    <div class="filters">${Object.entries(DRILL).map(([k, [n, o]]) => `<div role="group" aria-labelledby="set-${k}"><h2 class="small" id="set-${k}">${n}</h2><div class="links" style="margin-top:8px">${o.map(([v, t]) => `<button class="chip" data-set="${k}" data-v="${v}" aria-pressed="${drill[k] === v}">${t}</button>`).join('')}</div></div>`).join('')}</div>
+    <p style="margin-top:22px">Warm up first, and clear the space around you. New to this? <a href="#guide-solo">Read about training on your own</a>.</p></div>
+    <div id="bout" hidden><p class="phase" id="phase" role="status"></p><p class="clock" id="clock" role="timer"></p><p class="call" id="call"></p><div class="go"><button class="btn solid" id="hold">Pause</button><button class="btn" id="end">End session</button><button class="btn" data-hush></button></div></div>
+    <div id="after" hidden></div></section>`;
+  const setup = $('#setup'), bout = $('#bout'), after = $('#after'), ring = $('#ring'), mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, voice = window.speechSynthesis;
+  const say = () => $$('[data-hush]').forEach(b => { b.textContent = Sound.on ? 'Sound on' : 'Sound off'; b.setAttribute('aria-label', Sound.on ? 'Turn sound off' : 'Turn sound on'); }); $$('[data-hush]').forEach(b => b.onclick = () => { Sound.set(!Sound.on); if (!Sound.on && voice) voice.cancel(); }); Sound.listen(say);
+  const sum = () => { const s = drill.n * drill.work + (drill.n - 1) * drill.rest; $('#total').textContent = `${drill.n} ${drill.n > 1 ? 'rounds' : 'round'}, ${mmss(s)} in all.`; $$('[data-set="pace"]').forEach(b => b.disabled = drill.calls === 'none'); };
+  $$('[data-set]').forEach(b => b.onclick = () => { const k = b.dataset.set; drill[k] = DRILL[k][1].find(o => String(o[0]) === b.dataset.v)[0]; $$(`[data-set="${k}"]`).forEach(x => x.setAttribute('aria-pressed', x === b)); try { localStorage.setItem('cornerwork.rounds', JSON.stringify(drill)); } catch {} sum(); }); sum();
+  const speak = t => { if (!Sound.on || !voice) return; voice.cancel(); const u = new SpeechSynthesisUtterance(t), en = voice.getVoices().filter(v => /^en/i.test(v.lang)); u.lang = 'en-US'; u.rate = 1.1; const v = en.find(v => v.default) || en.find(v => v.localService) || en[0]; if (v) u.voice = v; voice.speak(u); }; // a voice stored on the device also works with no signal
+  let timer = 0, lock = null, plan, at, left, last, next, was, held, made, seen, bag, prev;
+  const awake = async () => { try { if (timer && !held && !document.hidden && !lock) { const l = await navigator.wakeLock.request('screen'); if (!timer || held) return l.release(); lock = l; l.onrelease = () => { if (lock === l) lock = null; }; } } catch {} }, sleep = () => { if (lock) lock.release().catch(() => {}); lock = null; };
+  const stop = () => { clearInterval(timer); timer = 0; sleep(); if (voice) voice.cancel(); removeEventListener('visibilitychange', awake, true); };
+  const enter = () => { // a new phase begins
+    const p = plan[at]; left += p.s; next = p.s - 2; was = Infinity; $('#call').textContent = p.k === 'work' ? drill.calls === 'none' ? '' : 'Hands up' : p.k === 'rest' ? 'Breathe. Hands down.' : 'Hands up at the bell';
+    $('#phase').textContent = p.k === 'ready' ? 'Get ready' : p.k === 'rest' ? `Rest. Round ${p.r + 1} is next` : `Round ${p.r} of ${drill.n}`; ring.classList.toggle('blue', p.k === 'rest'); ring.classList.toggle('on-yellow', p.k !== 'rest');
+    if (p.k === 'work') Sound.cue('bell'); else if (p.k === 'ready') speak('Get ready'); };
+  const shout = () => { // work through a shuffled bag, never the same call twice running
+    if (!bag.some(c => c !== prev)) bag = mix([...CALLS.box, ...(drill.calls !== 'box' ? [...CALLS.kick, ...CALLS.kick] : []), ...(drill.calls === 'mma' ? [...CALLS.mma, ...CALLS.mma] : [])]);
+    const c = prev = bag.splice(bag.findIndex(c => c !== prev), 1)[0], ids = c.split(' '), t = text(c); $('#call').textContent = t; speak(t); made++; ids.forEach(i => seen.add(i)); next = left - drill.pace - .8 - ids.length * .55; }; // time to hear it and to throw it, then the chosen gap
+  const text = c => { const t = c.split(' ').map(call).join(', '); return t[0].toUpperCase() + t.slice(1); };
+  const finish = full => {
+    const done = plan.slice(0, at).filter(p => p.k === 'work').length; stop(); bout.hidden = true; after.hidden = false; ring.classList.remove('blue'); ring.classList.add('on-yellow');
+    after.innerHTML = `<p class="lead" tabindex="-1">${full ? `Session done. ${done} ${done > 1 ? 'rounds' : 'round'}, ${mmss(done * drill.work)} of work` : `Stopped after ${done} full ${done === 1 ? 'round' : 'rounds'}`}${made ? `, ${made} ${made > 1 ? 'combinations' : 'combination'} called` : ''}.</p>${seen.size ? `<h2 class="small" style="margin-top:24px">Look again at what you were called</h2><div class="links" style="margin-top:10px">${[...seen].map(i => `<a class="chip" href="#${i}">${MOVES[i].n}</a>`).join('')}</div>` : ''}<div class="go"><button class="btn solid" id="again">Another session</button></div>`;
+    $('#again').onclick = () => { after.hidden = true; setup.hidden = false; $('#begin').focus(); }; $('.lead', after).focus({ preventScroll: true }); };
+  const tick = () => {
+    const now = Date.now(), dt = Math.max(0, now - last) / 1000; last = now; if (held) return; left -= dt;
+    while (left <= 0) { const over = plan[at].k; at++; if (at === plan.length) { Sound.cue('bell', 3); return finish(true); } if (over === 'work') Sound.cue('bell', 2); enter(); } // left carries over, so nothing drifts
+    const p = plan[at], s = Math.ceil(left), t = mmss(s); if ($('#clock').textContent !== t) $('#clock').textContent = t;
+    if (p.k === 'work' && was > 10 && left <= 10 && was < Infinity) Sound.cue('clap'); if (p.k === 'rest' && was > 10 && left <= 10 && was < Infinity) speak('Ten seconds'); was = left;
+    if (p.k === 'work' && drill.calls !== 'none' && left <= next && left > 3) shout(); };
+  $('#begin').onclick = () => { plan = [{ k: 'ready', s: 10 }]; for (let r = 1; r <= drill.n; r++) { plan.push({ k: 'work', s: drill.work, r }); if (r < drill.n) plan.push({ k: 'rest', s: drill.rest, r }); }
+    at = left = made = 0; held = false; seen = new Set(); bag = []; prev = ''; last = Date.now(); setup.hidden = true; bout.hidden = false; $('#hold').textContent = 'Pause'; timer = setInterval(tick, 100); enter(); tick(); awake(); addEventListener('visibilitychange', awake, true); $('#hold').focus({ preventScroll: true }); scrollTo(0, 0); };
+  $('#hold').onclick = () => { tick(); if (!timer) return; held = !held; $('#hold').textContent = held ? 'Carry on' : 'Pause'; if (held) { if (voice) voice.cancel(); sleep(); } else awake(); }; $('#end').onclick = () => finish(false); leave = stop;
+}
 function route(back) {
+  if (leave) leave(); leave = null;
   let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch {} views = []; queue = [];
-  const own = { moves: () => library(''), positions, combos, quiz, know, guides: () => guides(back), glossary }, page = Object.hasOwn(own, id) && own[id], [gid, at] = id.startsWith('guide-') ? id.slice(6).split('/') : [], text = gid && Object.hasOwn(guide, gid) && guide[gid], art = id.startsWith('style-') && Object.hasOwn(style, id.slice(6));
+  const own = { moves: () => library(''), positions, combos, rounds, quiz, know, guides: () => guides(back), glossary }, page = Object.hasOwn(own, id) && own[id], [gid, at] = id.startsWith('guide-') ? id.slice(6).split('/') : [], text = gid && Object.hasOwn(guide, gid) && guide[gid], art = id.startsWith('style-') && Object.hasOwn(style, id.slice(6));
   if (page) page(); else if (text) reading(text); else if (art) library(id.slice(6)); else if (has(id)) detail(MOVES[id]); else home();
   thumbs(main); const h = $('h1', main); document.title = page || text || has(id) || art ? `${h.textContent} | Cornerwork MMA guide` : 'Cornerwork MMA guide';
-  const sec = text || id === 'glossary' ? 'guides' : id === 'know' ? 'quiz' : page && id !== 'moves' ? id : has(id) || art || page ? 'moves' : ''; $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const sec = text || id === 'glossary' ? 'guides' : id === 'know' ? 'quiz' : id === 'rounds' ? 'combos' : page && id !== 'moves' ? id : has(id) || art || page ? 'moves' : ''; $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   return text && $('#part-' + (parseInt(at) || 0)); // a link can point at one part of a guide
 }
 // browsers allow sound only after the visitor has clicked or pressed a key

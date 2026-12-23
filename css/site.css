@@ -103,6 +103,7 @@ main:focus,h1:focus{outline:0}main{min-height:100vh;min-height:100svh}
 .steps [aria-current]{background:var(--black);color:#fff}
 .meta a{padding:3px 0}.meta{display:flex;flex-wrap:wrap;gap:4px 18px;font-weight:600;font-size:15px;margin-bottom:10px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px 56px}
+.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 .two ul{margin:14px 0 0;padding:0;list-style:none}.two li{padding:11px 0;border-top:1px solid var(--line)}
 .note{margin-top:28px;background:var(--red);color:#fff;padding:14px 18px;max-width:none;font-weight:600}
 
@@ -122,6 +123,10 @@ main:focus,h1:focus{outline:0}main{min-height:100vh;min-height:100svh}
 .queue{display:flex;flex-wrap:wrap;gap:6px;min-height:48px;align-items:center;margin-top:16px}
 .queue button{min-height:44px;border:2px solid var(--black);background:var(--black);color:#fff;font-weight:600;padding:0 12px}
 .queue button[aria-current]{background:var(--red)}
+/* round timer: readable from across a room, and blue while resting */
+.phase{font-weight:800;font-size:20px;margin-top:14px}.clock,.call{font-family:"League Gothic","Arial Narrow",Impact,sans-serif;line-height:.95;max-width:none}
+.clock{font-size:clamp(110px,min(52vw,44svh),400px);font-variant-numeric:tabular-nums}.call{font-size:clamp(40px,min(14vw,15svh),120px);min-height:1.9em;margin-top:10px;text-wrap:balance}
+#ring.blue .btn{border-color:#fff}#ring .chip:disabled{opacity:.45;cursor:default}#ring{min-height:calc(100svh - 56px);padding-top:clamp(26px,3.4vw,44px)}
 .opts{display:grid;gap:8px;margin-top:16px}
 .opts button{min-height:52px;text-align:left;padding:10px 16px;border:2px solid var(--black);background:#fff;color:var(--black);font-weight:800}
 .opts button.yes{background:var(--blue);color:#fff}.opts button.no{background:var(--red);color:#fff}.opts button:disabled{cursor:default}
@@ -154,7 +159,7 @@ footer{background:var(--black);color:#f7efe4;padding:36px max(16px,calc((100vw -
   .stage .tools{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}.stage .tool,.stage .tool.big{min-width:0;padding:0 2px;font-size:13.5px}
   .terms{columns:1}.table th,.table td{min-width:112px}
   .band.hero{grid-template-columns:minmax(0,1fr);padding-top:0;min-height:0}.hero .say{padding-block:28px 0}.hero .pic{position:relative;inset:auto;margin-inline:-16px}.hero canvas{height:350px}.hero .wait{background:url(../img/highkick.webp) center/auto 100% no-repeat}.stage canvas{height:340px}
-  .two,.about,footer{grid-template-columns:minmax(0,1fr)}.styles{gap:10px}.styles div{padding:10px}.styles p{font-size:14px}
+  .two,.three,.about,footer{grid-template-columns:minmax(0,1fr)}.styles{gap:10px}.styles div{padding:10px}.styles p{font-size:14px}
   html{scroll-padding-top:96px}.stage{scroll-margin-top:-8px} /* the menu is two rows tall here */
   .top{height:auto;flex-wrap:wrap;gap:0}.logo{padding:8px 0 2px}.top nav{width:100%;margin-inline:-10px}.top nav a{line-height:44px;padding:0 9px;font-size:15px}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.grid .card div{padding:10px}.grid .card h3{font-size:24px}.grid .card p{font-size:14px}
