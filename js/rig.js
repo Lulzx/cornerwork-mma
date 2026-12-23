@@ -19,10 +19,48 @@ const Rig = (() => {
   const POINTS = ['hip', 'neck', 'lh', 'rh', 'lf', 'rf'];
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
-  function ik(root, target, l1, l2, pole) {
+  /* ---------- what a human joint can do ---------- */
+  const RAD = Math.PI / 180;
+  // bring v within `max` degrees of `ref`, turning it the short way; both are unit vectors
+  const within = (v, ref, max) => { const c = V.dot(v, ref), lim = Math.cos(max * RAD); if (c >= lim) return v; let side = V.mad(v, ref, -c); if (V.len(side) < 1e-4) side = V.ortho([.31, .9, .3], ref); return V.add(V.mul(ref, lim), V.mul(V.norm(side), Math.sin(max * RAD))); };
+  // turn from one direction to another at an even rate; opposite directions go round the vertical
+  const turnTo = (a, b, t) => { a = V.norm(a); b = V.norm(b); const c = clamp(V.dot(a, b), -1, 1); if (c > .995) return V.norm(V.lerp(a, b, t)); let side = V.mad(b, a, -c); if (V.len(side) < .08) side = Math.abs(a[1]) < .8 ? V.cross([0, 1, 0], a) : V.ortho([1, 0, 0], a); const w = Math.acos(c) * t; return V.add(V.mul(a, Math.cos(w)), V.mul(V.norm(side), Math.sin(w))); };
+  const FOLD = { arm: .15, leg: .215 }; // closest a hand gets to its shoulder and an ankle to its hip: muscle is in the way
+  // the way the elbow and the knee naturally point for a limb running along d
+  const elbowRest = (J, s, d) => V.ortho(V.add(V.add(V.mul(J.up, -.8), V.mul(J.cr, .55 * s)), V.mul(J.cf, -.3)), d);
+  const kneeRest = (J, s, d) => V.ortho(V.add(V.add(J.pf, V.mul(J.up, Math.max(0, V.dot(d, J.pf)) * 1.6 + .05)), V.mul(J.pr, .18 * s)), d);
+  const limitElbow = (J, s, p, d) => V.ortho(within(p, elbowRest(J, s, d), 88), d);
+  const limitKnee = (J, s, p, d) => V.ortho(within(p, kneeRest(J, s, d), 62), d);
+  // a hand cannot be straight behind its own shoulder, or behind the back and across it
+  function limitReach(J, s, root, tgt, held) { // held: how far the hand is committed to a grip, which the whole shoulder turns to reach
+    const v = V.sub(tgt, root), l = V.len(v); if (l < 1e-3) return tgt; const d = V.mul(v, 1 / l), most = .55 + .3 * held, back = -V.dot(d, J.cf); if (back < .1) return tgt;
+    let side = V.mad(d, J.cf, back); const out = V.dot(side, J.cr) * s, least = -.75 - .2 * held + .75 * (1 - held) * clamp((back - .1) / .4, 0, 1); if (out < least) side = V.mad(side, J.cr, s * (least - out));
+    if (back > most) side = V.mad(side, V.add(V.mul(J.up, -.7), V.mul(J.cr, .5 * s)), clamp((back - most) / (1 - most), 0, 1));
+    const b = Math.min(back, most); return V.mad(root, V.add(V.mul(V.norm(side), Math.sqrt(1 - b * b)), V.mul(J.cf, -b)), l);
+  }
+  const grips = (k, f) => typeof k[f] === 'string' || typeof k[f][0] === 'string' ? 1 : 0;
+  // How far a bent limb is outside its joint's range, 0 when comfortable. m: elbow or knee position, p: the way it points
+  function strainArm(J, s, S, m, p) { const u = V.norm(V.sub(m, S)), f = V.dot(u, J.cf), out = V.dot(u, J.cr) * s; return Math.max(0, -f - .6) * 3 + Math.max(0, -out - .15) * clamp(.35 - f, 0, 1) * 2 + Math.max(0, -V.dot(p, J.cr) * s - .55) * 2 + Math.max(0, V.dot(p, J.up) - .8) * 2; }
+  function strainLeg(J, s, S, m, end) { const u = V.norm(V.sub(m, S)), sh = V.sub(end, m), fr = V.ortho(V.mul(sh, -1), u), nat = V.ortho(V.add(V.add(J.pf, V.mul(J.up, Math.max(0, V.dot(u, J.pf)) * 2)), V.mul(J.pr, .15 * s)), u); return Math.max(0, .45 - V.dot(fr, nat)) * 2 + Math.max(0, -V.dot(u, J.pf) - .5) * 2 + Math.max(0, -V.dot(u, J.pr) * s - .45) * 1.5; }
+  // the least change to where the elbow or knee points that brings the limb back into range
+  function comfort(J, s, leg, S, end, l1, l2, want, last) {
+    const d = V.norm(V.sub(end, S)), side = V.cross(d, want); let best = want, low = 1e9;
+    for (let i = -17; i <= 18; i++) { const t = i * 10 * RAD, p = V.add(V.mul(want, Math.cos(t)), V.mul(side, Math.sin(t))), r = ik(S, end, l1, l2, p, .02), c = (leg ? strainLeg(J, s, S, r.mid, r.end) : strainArm(J, s, S, r.mid, p)) + Math.abs(t) * .16 + (last ? (1 - V.dot(p, last)) * .12 : 0) + Math.max(0, .05 - r.mid[1]) * 12; if (c < low) { low = c; best = p; } }
+    return best;
+  }
+  // an ankle points and flexes, and hardly twists
+  function ankle(J, s) {
+    const a = J[s + 'a'], sd = V.norm(V.sub(a, J[s + 'k'])), fr = V.ortho(J[s + 'kp'], sd); let t = J[s + 't']; const along = V.dot(t, sd); let flat = V.mad(t, sd, -along);
+    const n = V.len(flat); if (n > .02) flat = within(V.mul(flat, 1 / n), fr, 48); else flat = fr;
+    const an = clamp(Math.acos(clamp(along, -1, 1)), 24 * RAD, 118 * RAD); t = V.add(V.mul(sd, Math.cos(an)), V.mul(flat, Math.sin(an)));
+    const dip = -(Math.max(a[1], .075) - .07) / .2; if (t[1] < dip) { const g = Math.sqrt(1 - dip * dip) / (Math.hypot(t[0], t[2]) || 1); t = [t[0] * g, dip, t[2] * g]; }
+    J[s + 't'] = t; J[s + 'sole'] = V.ortho(J[s + 'sole'], t); J[s + 'ball'] = V.mad(a, t, .12);
+  }
+
+  function ik(root, target, l1, l2, pole, least = Math.abs(l1 - l2) + .06) {
     let d = V.sub(target, root), dist = V.len(d);
     const dir = dist > 1e-4 ? V.mul(d, 1 / dist) : [0, -1, 0];
-    dist = clamp(dist, Math.abs(l1 - l2) + 0.06, (l1 + l2) * 0.998);
+    dist = clamp(dist, least, (l1 + l2) * 0.998);
     const a = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist);
     const h = Math.sqrt(Math.max(0, l1 * l1 - a * a));
     const p = V.ortho(pole, dir);
@@ -30,7 +68,9 @@ const Rig = (() => {
   }
 
   // k0, k1: poses; e: blend; opp: the opponent's joints; self: own joints from the previous pass
-  function solve(k0, k1, e, opp, self, wob) {
+  // e may be one blend for the whole body or {hip, neck, limb}: the hips lead and the hands and feet follow
+  function solve(k0, k1, e0, opp, self, wob) {
+    const E = typeof e0 === 'object' ? e0 : { hip: e0, neck: e0, limb: e0 }, e = E.limb;
     const point = (k, f) => {
       const v = k[f];
       if (typeof v === 'string' || typeof v[0] === 'string') {
@@ -41,8 +81,9 @@ const Rig = (() => {
       return v;
     };
     const P = {};
-    for (const f of POINTS) P[f] = V.lerp(point(k0, f), point(k1, f), e);
-    const dir = (f, def) => V.norm(V.lerp(k0[f] || def, k1[f] || def, e));
+    for (const f of POINTS) P[f] = V.lerp(point(k0, f), point(k1, f), E[f] ?? e);
+    if (P.neck[1] > 1) for (const f of ['lf', 'rf']) { const a = point(k0, f), b = point(k1, f), d = Math.hypot(a[0] - b[0], a[2] - b[2]); if (d > .06 && a[1] < .13 && b[1] < .13) P[f][1] += Math.min(.07, d * .22) * Math.sin(Math.PI * e); } // a step leaves the mat
+    const dir = (f, def) => turnTo(k0[f] || def, k1[f] || def, f === 'pf' ? E.hip : f === 'cf' || f === 'look' ? E.neck : e);
     const J = {};
     J.hip = [P.hip[0], Math.max(0.12, P.hip[1] + wob * 0.5), P.hip[2]];
     let sp = V.sub(P.neck, P.hip), sl = V.len(sp);
@@ -52,8 +93,8 @@ const Rig = (() => {
     const pf = V.ortho(dir('pf', [1, 0, 0]), up), pr = V.cross(pf, up);
     const cf = V.ortho(dir('cf', pf), up), cr = V.cross(cf, up);
     Object.assign(J, { up, pf, pr, cf, cr });
-    const look = dir('look', cf);
-    const hu = V.norm(V.add(V.mul(up, 1), V.mul(dir('hu', V.norm(V.mad(up, look, 0.35))), 1)));
+    let look = dir('look', cf); { const h = V.dot(look, up), flat = V.mad(look, up, -h), l = V.len(flat); if (l > .05) look = V.norm(V.mad(V.mul(within(V.mul(flat, 1 / l), cf, 78), l), up, h)); }
+    const hu = within(V.norm(V.add(V.mul(up, 1), V.mul(dir('hu', V.norm(V.mad(up, look, 0.35))), 1))), up, 55);
     const hf = V.ortho(look, hu);
     J.hu = hu; J.hf = hf;
     J.head = V.mad(V.mad(J.neck, hu, 0.2), hf, 0.03);
@@ -78,13 +119,13 @@ const Rig = (() => {
     const eDef = s => V.norm(V.add(V.add(V.mul(up, -0.8), V.mul(cr, 0.5 * s)), V.mul(cf, -0.25)));
     const kDef = s => V.norm(V.mad(pf, pr, 0.28 * s));
     const arm = (s, side, root, tgt) => {
-      const r = ik(root, floor(tgt, 0.05), L.ua, L.fa, dir(side + 'e', eDef(s)));
+      const to = limitReach(J, s, root, floor(tgt, 0.05), grips(k0, side + 'h') * (1 - e) + grips(k1, side + 'h') * e), r = ik(root, to, L.ua, L.fa, limitElbow(J, s, V.ortho(dir(side + 'e', eDef(s)), V.norm(V.sub(to, root))), V.norm(V.sub(to, root))), FOLD.arm);
       J[side + 'e'] = floor(r.mid, 0.05); J[side + 'w'] = r.end; J[side + 'ep'] = r.pole;
       const d = V.norm(V.sub(r.end, r.mid)); J[side + 'fist'] = V.mad(r.end, d, 0.07);
     };
     arm(-1, 'l', J.ls, P.lh); arm(1, 'r', J.rs, P.rh);
     const leg = (s, side, root, tgt) => {
-      const r = ik(root, floor(tgt, 0.075), L.th, L.sh, dir(side + 'k', kDef(s)));
+      const to = floor(tgt, 0.075), d0 = V.norm(V.sub(to, root)), r = ik(root, to, L.th, L.sh, limitKnee(J, s, V.ortho(dir(side + 'k', kDef(s)), d0), d0), FOLD.leg);
       const k = floor(r.mid, 0.06), a = r.end, sd = V.norm(V.sub(a, k));
       J[side + 'k'] = k; J[side + 'a'] = a; J[side + 'kp'] = r.pole;
       J[side + 'thigh'] = V.lerp(root, k, 0.62); J[side + 'calf'] = V.lerp(k, a, 0.4);
@@ -227,8 +268,12 @@ const Rig = (() => {
     disc(0, 1.75, 0xffd75e, -.012); disc(1.6, 1.68, 0xffffff, -.008);
     const sm = new T.Mesh(new T.CircleGeometry(1.75, 72), new T.ShadowMaterial({ opacity: .3, color: 0x5a2b00 })); sm.rotation.x = -Math.PI / 2; sm.receiveShadow = true; mat.add(sm);
     const look = {
-      a: { skin: 0xc98d68, kit: 0xe0301e, dark: 0x8f1410, hair: 0x1f1612, lip: 0xa8655a, iris: 0x5a3820, beard: 1.5, nose: .16, jaw: .05, crop: true, ears: 1, stern: 1, bare: true, band: 0x1b1512 },
-      b: { skin: 0xdda584, kit: 0x2a5fd0, dark: 0x163a8c, hair: 0x4a2a18, beardColor: 0x6e3d20, lip: 0xb87468, iris: 0x7f9fa6, beard: 1.1, nose: .04, jaw: .02, ears: .7, quiff: 1, stern: .4, bare: true, tattoos: true, band: 0xffffff }
+      a: { skin: 0xc08a6c, kit: 0xd42a1c, dark: 0x6d100c, hair: 0x231913, lip: 0x965a4e, iris: 0x4a2e1c, beard: 1, crop: true, ears: 1.15, stern: 1, bare: true, band: 0x15110f, hem: 62, cut: .55,
+        face: { squint: .2, brow: 1, noseLong: .55, noseOut: .5, noseWide: -.02, bridge: .12, lips: .22, mouth: -.02, cheekbone: .15, hollow: .3, jaw: .03, chin: .3, skull: -.01 },
+        grow: { line: 168.1, peak: .4, temple: [[158, 6.9], [161, 6.5], [164, 6.1], [166.5, 5.5], [168, 4.9]], cheek: [[0, 154.7], [3.3, 154.8], [4.3, 155.2], [5.9, 156.8], [6.7, 159], [7.4, 161]], tash: .55 } },
+      b: { skin: 0xd8a78f, kit: 0x1f52c4, dark: 0x0d2560, hair: 0x49301f, beardColor: 0x663c22, lip: 0xa05e50, iris: 0x587280, beard: .85, ears: .6, stern: .4, bare: true, tattoos: true, band: 0xf2f2f2, hem: 62, cut: .8,
+        face: { squint: .22, brow: .9, noseLong: .35, noseOut: .42, noseWide: -.12, bridge: -.02, lips: .16, mouth: .02, cheekbone: .1, hollow: .42, jaw: -.06, chin: .35, skull: -.05 },
+        grow: { line: 168.9, peak: .15, temple: [[158, 7.1], [161, 6.9], [164, 6.6], [166.5, 5.9], [168.6, 4.6]], cheek: [[0, 156.9], [2.8, 157.1], [4, 157.4], [5.4, 158.8], [6.3, 160.2], [7.4, 161.5]], tash: 1 } }
     };
     // two builds of the fighters: 'real' (scanned-body mesh) and 'mannequin' (built from simple shapes)
     if (real) {
@@ -267,7 +312,8 @@ const Rig = (() => {
     while (i < n - 1 && t >= clip.marks[i].c) i++;
     const m = clip.marks[i], k = clip.keys[i], p = clip.keys[Math.max(0, i - 1)];
     const e = t >= m.b || m.b === m.a ? 1 : (EASE[k.e] || EASE.smooth)((t - m.a) / (m.b - m.a));
-    return { i, p, k, e, since: t - m.b };
+    const u = t >= m.b || m.b === m.a ? 1 : (t - m.a) / (m.b - m.a), f = EASE[k.e] || EASE.smooth, lead = k.e === 'fall' ? 0 : k.e === 'snap' ? .2 : .1, by = l => f(Math.min(1, u / (1 - l)));
+    return { i, p, k, e, parts: { hip: by(lead), neck: by(lead * .55), limb: e }, since: t - m.b };
   }
   // Feet turn smoothly from one keyframe's angle to the next (as quaternions). Working the ankle out
   // afresh on every frame made feet flip over whenever a shin passed close to the mat.
@@ -293,7 +339,7 @@ const Rig = (() => {
   function posed(clip, t, clock = 0) { // the pose as authored, before contact is resolved
     const s = sample(clip, t), w = Math.sin(clock * 2.6) * .009, w2 = Math.sin(clock * 2.6 + 1.7) * .009;
     let A = null, B = null;
-    for (let q = 0; q < 5; q++) { const a = solve(s.p.a, s.k.a, s.e, B, A, w), b = solve(s.p.b, s.k.b, s.e, a, B, w2); A = a; B = b; }
+    for (let q = 0; q < 5; q++) { const a = solve(s.p.a, s.k.a, s.parts, B, A, w), b = solve(s.p.b, s.k.b, s.parts, a, B, w2); A = a; B = b; }
     const f0 = feetAt(s.p), f1 = feetAt(s.k); plant(A, f0[0], f1[0], s.e); plant(B, f0[1], f1[1], s.e);
     return { A, B, s };
   }
@@ -301,12 +347,13 @@ const Rig = (() => {
   /* ---------- contact: keep the two bodies from passing through each other ----------
      Each fighter is a set of capsules. Overlaps are pushed apart, limb lengths restored, and the result kept as
      small corrections per joint, worked out once per clip in time order so contact stays steady from frame to frame. */
-  const PTS = ['hip', 'neck', 'head', 'le', 're', 'lw', 'rw', 'lk', 'rk', 'la', 'ra'], N = PTS.length, HZ = 30;
+  const PTS = ['hip', 'neck', 'head', 'le', 're', 'lw', 'rw', 'lk', 'rk', 'la', 'ra'], N = PTS.length, HZ = 60;
   // a capsule end is a moving point plus a fixed offset: [point index, joint name]
   const CAPS = [['hip', 'neck', 0, 1, .115], ['ls', 'rs', 1, 1, .08], ['lhip', 'rhip', 0, 0, .11], ['neck', 'head', 1, 2, .06], ['head', 'head', 2, 2, .1],
     ['ls', 'le', 1, 3, .05], ['rs', 're', 1, 4, .05], ['le', 'lw', 3, 5, .042], ['re', 'rw', 4, 6, .042], ['lw', 'lfist', 5, 5, .042], ['rw', 'rfist', 6, 6, .042],
     ['lhip', 'lk', 0, 7, .075], ['rhip', 'rk', 0, 8, .075], ['lk', 'la', 7, 9, .05], ['rk', 'ra', 8, 10, .05], ['la', 'lball', 9, 9, .035], ['ra', 'rball', 10, 10, .035]];
   const BONES = [[0, 1], [1, 2], [3, 5], [4, 6], [7, 9], [8, 10]], ROOTED = [['ls', 1, 3], ['rs', 1, 4], ['lhip', 0, 7], ['rhip', 0, 8]];
+  const FOLDS = [[1, 5, FOLD.arm, 0], [1, 6, FOLD.arm, 1], [0, 9, FOLD.leg, 2], [0, 10, FOLD.leg, 3]];
   const GIVE = [.3, .3, .5, 1, 1, 1, 1, .9, .9, 1, 1], SOFT = .012;
   const body = (J, c) => { // flat copy: points then capsule ends relative to their point
     const p = new Float64Array(N * 3), ends = new Float64Array(CAPS.length * 6), root = new Float64Array(12), len = [];
@@ -352,24 +399,82 @@ const Rig = (() => {
       });
       for (const F of [A, B]) {
         for (let r = 0; r < 2; r++) { BONES.forEach(([i, j], q) => rod(F, i, j, F.bl[q])); ROOTED.forEach(([, i, j], q) => rod(F, i, j, F.len[q], q)); }
+        FOLDS.forEach(([i, j, L, off]) => { const p = F.p, o = off * 3, x = p[j * 3] - p[i * 3] - F.root[o], y = p[j * 3 + 1] - p[i * 3 + 1] - F.root[o + 1], z = p[j * 3 + 2] - p[i * 3 + 2] - F.root[o + 2]; if (x * x + y * y + z * z < L * L) rod(F, i, j, L, off); });
         for (let i = 0; i < N; i++) { const m = i === 0 ? .12 : i === 1 ? .13 : i === 2 ? .11 : i < 9 ? .05 : .075; if (F.p[i * 3 + 1] < m) F.p[i * 3 + 1] = m; }
       }
-      if (!any) break;
+      if (!any && it > 4) break;
     }
   }
-  // Work out a clip's corrections a slice at a time; true once finished
+  /* ---------- weight: bodies are not rigid ----------
+     Every joint hangs on a damped spring from the authored motion, so it trails when the body speeds up and carries on when
+     the body stops. A gripping hand and a planted foot stay put, a falling body goes loose, and a blow pushes what it lands on. */
+  //            hip  neck head  le   re   lw   rw   lk   rk   la   ra
+  const LOOSE = [.05, .3, .5, .55, .55, .42, .42, .3, .3, .42, .42], FREQ = [4, 2.9, 3.1, 2.5, 2.5, 2.7, 2.7, 2.6, 2.6, 2.4, 2.4], MOST = [.03, .075, .1, .11, .11, .12, .12, .09, .09, .12, .12], TOP = [5, 6.5, 9, 14, 14, 15, 15, 14, 14, 18, 18];
+  const PUSH = { head: { 2: 3, 1: 1 }, face: { 2: 3, 1: 1 }, chin: { 2: 3, 1: .9 }, earl: { 2: 3, 1: 1 }, earr: { 2: 3, 1: 1 }, throat: {}, chest: { 1: 1.9, 2: .7, 0: .5 }, belly: { 0: 1.3, 1: -.7, 2: -1.1 }, liver: { 0: 1.1, 1: -.6, 2: -1 }, lthigh: { 7: 2.2, 0: .5 }, rthigh: { 7: .1, 8: 2.2, 0: .5 } };
+  function weigh(clip, frames) { // offsets for both fighters at every frame: [frame * 33 + point * 3]
+    const n = frames.length, M = N * 3, dt = 1 / HZ;
+    return ['A', 'B'].map((w, wi) => {
+      const path = new Float32Array(n * M), out = new Float32Array(n * M), me = wi ? 'b' : 'a';
+      frames.forEach((S, i) => PTS.forEach((p, q) => { for (let x = 0; x < 3; x++) path[i * M + q * 3 + x] = S[w][p][x]; }));
+      const cap = (i, j) => { for (let q = 0; q < N; q++) { const a = i * M + q * 3, b = j * M + q * 3, d = [path[a] - path[b], path[a + 1] - path[b + 1], path[a + 2] - path[b + 2]], l = V.len(d), m = TOP[q] * dt; if (l > m) for (let x = 0; x < 3; x++) path[a + x] = path[b + x] + d[x] * m / l; } };
+      for (let i = 1; i < n; i++) cap(i, i - 1); for (let i = n - 2; i >= 0; i--) cap(i, i + 1); // no joint moves faster than a person can move it
+      const o = new Float64Array(M), v = new Float64Array(M), hits = clip.keys.map((k, i) => k.hit && clip.p !== 'submission' && k.hit[0] === me ? clip.marks[i].b : null);
+      for (let i = 0; i < n; i++) {
+        const S = frames[i], { k, p, e } = S.s, J = S[w], pose = [p[me], k[me]], falling = k.e === 'fall' && (S.s.since < 500), t = i * 1000 / HZ;
+        const held = f => grips(pose[0], f) * (1 - e) + grips(pose[1], f) * e, strike = k.hit && k.hit[0] !== me && S.s.since < 0 ? .15 : 1;
+        const down = clamp((1 - J.neck[1]) / .4, 0, 1), planted = a => clamp((.2 - J[a][1]) / .08, 0, 1);
+        hits.forEach((h, q) => { if (h === null || Math.abs(h - t) >= 500 / HZ) return; const by = S[wi ? 'A' : 'B'], at = J[clip.keys[q].hit.slice(2)], tip = ['lw', 'rw', 'la', 'ra', 'lk', 'rk', 'le', 're'].reduce((a, b) => V.len(V.sub(by[a], at)) < V.len(V.sub(by[b], at)) ? a : b), f0 = frames[Math.max(0, i - 4)][wi ? 'A' : 'B']; let d = V.sub(by[tip], f0[tip]); if (V.len(d) < .02) d = V.sub(J.neck, by.neck); d = V.norm(V.add(V.norm(d), V.mul(V.norm(V.sub(J.neck, by.neck)), .5)));
+          for (const [j, f] of Object.entries(PUSH[clip.keys[q].hit.slice(2)] || { 1: 1 })) for (let x = 0; x < 3; x++) v[j * 3 + x] += d[x] * f; });
+        for (let q = 0; q < N; q++) {
+          let g = LOOSE[q] * (falling ? 1.7 : 1), f = FREQ[q] * (falling ? .8 : 1);
+          if (q === 3 || q === 5) g *= 1 - held('lh'); if (q === 4 || q === 6) g *= 1 - held('rh'); if (q >= 3) g *= strike;
+          if (q === 9 || q === 7) g *= 1 - planted('la') * (q === 9 ? 1 : .7); if (q === 10 || q === 8) g *= 1 - planted('ra') * (q === 10 ? 1 : .7); if (q < 3 && !falling) g *= 1 - .5 * down;
+          const om = 2 * Math.PI * f, a = i * M + q * 3, a0 = Math.max(0, i - 1) * M + q * 3, a1 = Math.min(n - 1, i + 1) * M + q * 3;
+          for (let x = 0; x < 3; x++) { const c = q * 3 + x, acc = clamp((path[a1 + x] - 2 * path[a + x] + path[a0 + x]) / dt / dt, -160, 160); v[c] += (-om * om * o[c] - 2 * .42 * om * v[c] - acc * g) * dt; o[c] += v[c] * dt; }
+          const l = Math.hypot(o[q * 3], o[q * 3 + 1], o[q * 3 + 2]), m = MOST[q] * (falling ? 1.4 : 1), sq = l > 1e-6 ? m * Math.tanh(l / m) / l : 1; // soft limit
+          for (let x = 0; x < 3; x++) out[a + x] = path[a + x] + o[q * 3 + x] * sq - S[w][PTS[q]][x];
+        }
+      }
+      return out;
+    });
+  }
+  // Work out a clip's motion a slice at a time; true once finished
   function prepare(clip, budget = Infinity) {
-    if (clip.fix) return true; if (!clip.marks) timing(clip);
-    const M = N * 3, w = clip.work || (clip.work = { i: 0, n: Math.ceil(clip.total / 1000 * HZ) + 2, a: [], b: [] }), t0 = performance.now();
-    while (w.i < w.n) {
-      const S = posed(clip, w.i * 1000 / HZ, 0), pa = w.a[w.i - 1], pb = w.b[w.i - 1], A0 = body(S.A), B0 = body(S.B), start = c => c && c.map(v => v * .9);
-      const A = body(S.A, start(pa)), B = body(S.B, start(pb)); A.free = S.s.k.free; separate(A, B); if (!w.i) for (let q = 0; q < 3; q++) separate(A, B);
-      w.a.push(A.p.map((v, i) => v - A0.p[i])); w.b.push(B.p.map((v, i) => v - B0.p[i])); w.i++;
-      if (performance.now() - t0 > budget && w.i < w.n) return false;
+    if (clip.film) return true; if (!clip.marks) timing(clip);
+    const M = N * 3, t0 = performance.now(), late = () => performance.now() - t0 > budget; if (!clip.poles) { steady(clip); if (late()) return false; }
+    const n = clip.poles[0].length / 12, w = clip.work || (clip.work = { i: 0, a: [], b: [], S: [] });
+    while (w.S.length < n) { const t = w.S.length * 1000 / HZ, S = posed(clip, t, 0); turnLimbs(S, clip, t); w.S.push(S); if (late()) return false; }
+    if (!w.o) w.o = weigh(clip, w.S);
+    while (w.i < n) {
+      const i = w.i, S = w.S[i], begin = (L, o) => { const c = new Float64Array(M), p = L[i - 1]; for (let q = 0; q < M; q++) c[q] = o[i * M + q] + (p ? (p[q] - o[(i - 1) * M + q]) * .95 : 0); return c; }, A0 = body(S.A), B0 = body(S.B);
+      const A = body(S.A, begin(w.a, w.o[0])), B = body(S.B, begin(w.b, w.o[1])); A.free = S.s.k.free; separate(A, B); if (!i) for (let q = 0; q < 3; q++) separate(A, B);
+      w.a.push(A.p.map((v, q) => v - A0.p[q])); w.b.push(B.p.map((v, q) => v - B0.p[q])); w.i++; if (late() && w.i < n) return false;
     }
-    const smooth = L => { const out = new Float32Array(w.n * M), K = [.07, .24, .38, .24, .07]; for (let i = 0; i < w.n; i++) for (let q = 0; q < 5; q++) { const s = L[clamp(i + q - 2, 0, w.n - 1)]; for (let m = 0; m < M; m++) out[i * M + m] += s[m] * K[q]; } return out; };
-    clip.fix = { a: smooth(w.a), b: smooth(w.b), n: w.n }; clip.work = null; return true;
+    const K = [.05, .12, .2, .26, .2, .12, .05], smooth = L => { const out = new Float32Array(n * M); for (let i = 0; i < n; i++) for (let q = 0; q < 7; q++) { const s = L[clamp(i + q - 3, 0, n - 1)]; for (let m = 0; m < M; m++) out[i * M + m] += s[m] * K[q]; } return out; };
+    const fa = smooth(w.a), fb = smooth(w.b), names = Object.keys(w.S[0].A).filter(k => Array.isArray(w.S[0].A[k])), F = names.length * 3, film = { n, names, F, A: new Float32Array(n * F), B: new Float32Array(n * F) };
+    w.S.forEach((S, i) => { for (const [J, f, to] of [[S.A, fa, film.A], [S.B, fb, film.B]]) { const j = Math.min(i, n - 2); shift(J, f, j, i - j); ankle(J, 'l'); ankle(J, 'r'); names.forEach((k, q) => to.set(J[k], i * F + q * 3)); } });
+    clip.film = film; clip.fix = true; clip.work = clip.poles = null; return true;
   }
+  /* Elbows and knees swing about the line from shoulder to hand or hip to foot. Work out that angle once for the whole
+     clip, hold it inside the joint's range and smooth it over time, so no limb snaps from one side to the other. */
+  const LIMBS = [['l', 's', 'e', 'w', -1], ['r', 's', 'e', 'w', 1], ['l', 'hip', 'k', 'a', -1], ['r', 'hip', 'k', 'a', 1]];
+  function steady(clip) {
+    const n = Math.ceil(clip.total / 1000 * HZ) + 2, raw = [new Float32Array(n * 12), new Float32Array(n * 12)], last = [[], []];
+    for (let i = 0; i < n; i++) { const S = posed(clip, i * 1000 / HZ, 0); [S.A, S.B].forEach((J, w) => { LIMBS.forEach(([s, a, m, e, g], q) => {
+      const d = V.norm(V.sub(J[s + e], J[s + a])), bent = V.len(V.sub(J[s + e], J[s + a])) / (q < 2 ? L.ua + L.fa : L.th + L.sh), p = last[w][q] = comfort(J, g, q > 1, J[s + a], J[s + e], V.len(V.sub(J[s + m], J[s + a])), V.len(V.sub(J[s + e], J[s + m])), J[s + m + 'p'], last[w][q]), k = .15 + clamp((1 - bent) * 12, 0, 1); for (let x = 0; x < 3; x++) raw[w][i * 12 + q * 3 + x] = p[x] * k; }); }); } // a nearly straight limb says little about where its joint points
+    const cap = 11, step = (R, i, j) => { for (let q = 0; q < 4; q++) { const at = f => [0, 1, 2].map(x => R[f * 12 + q * 3 + x]), v = at(i), k = V.len(v), p = within(V.mul(v, 1 / k), V.norm(at(j)), cap); for (let x = 0; x < 3; x++) R[i * 12 + q * 3 + x] = p[x] * k; } };
+    for (const R of raw) { for (let i = 1; i < n; i++) step(R, i, i - 1); for (let i = n - 2; i >= 0; i--) step(R, i, i + 1); }
+    const K = [.03, .05, .08, .11, .14, .18, .14, .11, .08, .05, .03]; clip.poles = raw.map(R => { const out = new Float32Array(R.length); for (let i = 0; i < n; i++) for (let q = 0; q < 11; q++) { const s = clamp(i + q - 5, 0, n - 1) * 12; for (let x = 0; x < 12; x++) out[i * 12 + x] += R[s + x] * K[q]; } return out; });
+  }
+  function settle(J, poles, i, f) {
+    LIMBS.forEach(([s, a, m, e], q) => {
+      const at = x => poles[i * 12 + q * 3 + x] * (1 - f) + poles[(i + 1) * 12 + q * 3 + x] * f, S = J[s + a], E = J[s + e], M = J[s + m], d = V.norm(V.sub(E, S)); let p = [at(0), at(1), at(2)]; p = V.mad(p, d, -V.dot(p, d)); if (V.len(p) < .01) p = J[s + m + 'p'];
+      const l1 = V.len(V.sub(M, S)), l2 = V.len(V.sub(E, M)), r = ik(S, E, l1, l2, V.norm(p), .02), low = q < 2 ? .05 : .06;
+      J[s + m] = r.mid[1] < low ? [r.mid[0], low, r.mid[2]] : r.mid; J[s + m + 'p'] = r.pole;
+      if (q < 2) J[s + 'fist'] = V.mad(E, V.norm(V.sub(E, J[s + m])), .07); else { J[s + 'thigh'] = V.lerp(S, J[s + m], .62); J[s + 'calf'] = V.lerp(J[s + m], E, .4); }
+    });
+  }
+  function turnLimbs(S, clip, t) { const n = clip.poles[0].length / 12, x = clamp(t / 1000 * HZ, 0, n - 1.001), i = Math.floor(x); settle(S.A, clip.poles[0], i, x - i); settle(S.B, clip.poles[1], i, x - i); }
   const MOVED = [['hip', 'lhip', 'rhip', 'small', 'belly', 'liver'], ['neck', 'ls', 'rs', 'chest', 'back', 'throat', 'nape'], ['head', 'face', 'chin', 'occ', 'earl', 'earr'], ['le'], ['re'], ['lw'], ['rw'], ['lk'], ['rk'], ['la'], ['ra']];
   function shift(J, fix, i, f) { // add the corrections for one moment and rebuild what depends on them
     const M = N * 3, at = m => fix[i * M + m] * (1 - f) + fix[(i + 1) * M + m] * f;
@@ -383,9 +488,13 @@ const Rig = (() => {
       J[s + 'thigh'] = V.lerp(J[s + 'hip'], J[s + 'k'], .62); J[s + 'calf'] = V.lerp(J[s + 'k'], J[s + 'a'], .4);
     }
   }
+  const UNIT = new Set(['up', 'pf', 'pr', 'cf', 'cr', 'hu', 'hf', 'lep', 'rep', 'lkp', 'rkp', 'lt', 'rt', 'lsole', 'rsole']), PLANTED = /^[lr](a|ball|t|sole)$/;
   function state(clip, t, clock = 0) {
-    prepare(clip); const S = posed(clip, t, clock), x = clamp(t / 1000 * HZ, 0, clip.fix.n - 1.001), i = Math.floor(x);
-    shift(S.A, clip.fix.a, i, x - i); shift(S.B, clip.fix.b, i, x - i); return S;
+    prepare(clip); const { n, names, F, A, B } = clip.film, x = clamp(t / 1000 * HZ, 0, n - 1.001), i = Math.floor(x), f = x - i;
+    // breathing, and the small constant shifting of weight that keeps a living body from standing still
+    const read = (from, ph) => { const J = {}, br = clock ? Math.sin(clock * 2.3 + ph) : 0, sx = clock ? Math.sin(clock * 1.1 + ph * 2) * .008 : 0, sz = clock ? Math.sin(clock * .83 + ph) * .009 : 0, neck = names.indexOf('neck') * 3, stand = clamp((from[i * F + neck + 1] - .7) / .4, 0, 1);
+      names.forEach((k, q) => { const a = i * F + q * 3, b = a + F, v = [0, 1, 2].map(c => from[a + c] * (1 - f) + from[b + c] * f); if (UNIT.has(k)) { J[k] = V.norm(v); return; } if (!PLANTED.test(k)) { const h = clamp(v[1] / 1.2, 0, 1) * stand; v[0] += sx * h; v[1] += br * .005 * (.4 + h); v[2] += sz * h; } J[k] = v; }); J.breath = br; return J; };
+    return { A: read(A, 0), B: read(B, 1.7), s: sample(clip, t) };
   }
 
   // Camera target and distance that keep every keyframe of a clip in view

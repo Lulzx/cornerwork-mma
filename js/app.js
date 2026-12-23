@@ -78,7 +78,7 @@ function stage(clip, onstep) {
   $$('[data-speed]').forEach(b => b.onclick = () => { v.speed = +b.dataset.speed; $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (!v.play) setPlay(true); });
   $$('[data-angle]').forEach(b => b.onclick = () => { const [az, el] = v.clip.cam; v.to = { 0: { az, el }, top: { az, el: 82 }, back: { az: az + 180, el: Math.max(el, 12) } }[b.dataset.angle]; });
   for (const f of ['mirror', 'solo']) $('#' + f).onclick = e => { v[f] = !v[f]; v.dirty = true; e.currentTarget.setAttribute('aria-pressed', v[f]); };
-  const snd = $('#sound'); snd.setAttribute('aria-pressed', Sound.on); snd.onclick = () => { Sound.set(!Sound.on); snd.setAttribute('aria-pressed', Sound.on); };
+  const snd = $('#sound'); snd.onclick = () => Sound.toggle(); Sound.listen(() => { snd.setAttribute('aria-pressed', Sound.on && !Sound.blocked); });
   let drag = null;
   cv.onpointerdown = e => { drag = [e.clientX, e.clientY]; v.to = null; cv.setPointerCapture(e.pointerId); const h = $('.hint'); h && h.remove(); };
   cv.onpointermove = e => { if (!drag) return; v.az -= (e.clientX - drag[0]) * .5 * (v.mirror ? -1 : 1); v.el = Math.max(-2, Math.min(88, v.el + (e.clientY - drag[1]) * .35)); drag = [e.clientX, e.clientY]; v.dirty = true; };
@@ -106,7 +106,7 @@ function home() {
     <div><h2>Name the counter</h2><p class="lead">Watch the attack and pick the answer before your opponent does.</p><div class="go"><a class="btn" style="border-color:#fff" href="#quiz">Take the quiz</a></div></div></div></section>`;
   let i = 0; const label = () => { $('#now').textContent = 'Now showing: ' + MOVES[reel[i]].n; $('#now').href = '#' + reel[i]; }; label();
   const m = MOVES[reel[0]], v = { cv: $('#reel'), clip: m, t: calm ? still(m) : 0, az: m.cam[0], el: m.cam[1], speed: .8, play: !calm, dirty: true, sound: true, get zoom() { return innerWidth > 640 ? 1.04 : 1; }, get shift() { return innerWidth > 640 ? [.22, 0] : null; } };
-  const hush = $('#hush'), say = () => { hush.textContent = Sound.on ? 'Sound on' : 'Sound off'; hush.setAttribute('aria-label', Sound.on ? 'Turn sound off' : 'Turn sound on'); }; say(); hush.onclick = () => { Sound.set(!Sound.on); say(); };
+  const hush = $('#hush'), say = () => { hush.textContent = Sound.blocked ? 'Tap for sound' : Sound.on ? 'Sound on' : 'Sound off'; hush.setAttribute('aria-label', Sound.on && !Sound.blocked ? 'Turn sound off' : 'Turn sound on'); }; hush.onclick = () => Sound.toggle(); Sound.listen(say);
   v.onloop = () => { i = (i + 1) % reel.length; v.clip = MOVES[reel[i]]; [v.az, v.el] = v.clip.cam; label(); }; views.push(v);
 }
 
@@ -225,7 +225,9 @@ function route() {
   const sec = page && id !== 'moves' ? id : has(id) || art || page ? 'moves' : ''; $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
 }
 // browsers allow sound only after the visitor has clicked or pressed a key
-for (const e of ['pointerdown', 'keydown', 'click']) addEventListener(e, () => Sound.on && Sound.wake(), true);
+// Start the sound straight away where the browser allows it; otherwise the first click, tap or key press anywhere starts it
+if (Sound.on) Sound.wake();
+for (const e of ['pointerdown', 'mousedown', 'pointerup', 'touchend', 'keydown', 'click']) addEventListener(e, () => Sound.on && Sound.wake(), { capture: true, passive: true });
 // going back or reloading returns to where the visitor was on the page
 history.scrollRestoration = 'manual';
 const spots = (() => { try { return JSON.parse(sessionStorage.getItem('cornerwork.scroll')) || {}; } catch { return {}; } })();
