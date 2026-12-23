@@ -30,7 +30,7 @@ const Rig = (() => {
   const turnTo = (a, b, t) => { a = V.norm(a); b = V.norm(b); const c = clamp(V.dot(a, b), -1, 1); if (c > .995) return V.norm(V.lerp(a, b, t)); let side = V.mad(b, a, -c); if (V.len(side) < .08) side = Math.abs(a[1]) < .8 ? V.cross([0, 1, 0], a) : V.ortho([1, 0, 0], a); const w = Math.acos(c) * t; return V.add(V.mul(a, Math.cos(w)), V.mul(V.norm(side), Math.sin(w))); };
   const FOLD = { arm: .15, leg: .215 }; // closest a hand gets to its shoulder and an ankle to its hip: muscle is in the way
   // the way the elbow and the knee naturally point for a limb running along d
-  const elbowRest = (J, s, d) => V.ortho(V.add(V.add(V.mul(J.up, -.8), V.mul(J.cr, .55 * s)), V.mul(J.cf, -.3)), d);
+  const elbowRest = (J, s, d) => V.ortho(V.add(V.add(V.mul(J.up, -.8), V.mul(J.cr, .55 * s)), V.mul(J.cf, -.3 + 1.5 * Math.max(0, V.dot(d, J.up)))), d); // down and out, and forward once the hand is raised
   const kneeRest = (J, s, d) => V.ortho(V.add(V.add(J.pf, V.mul(J.up, Math.max(0, V.dot(d, J.pf)) * 1.6 + .05)), V.mul(J.pr, .18 * s)), d);
   const limitElbow = (J, s, p, d) => V.ortho(within(p, elbowRest(J, s, d), 88), d);
   const limitKnee = (J, s, p, d) => V.ortho(within(p, kneeRest(J, s, d), 62), d);
@@ -119,7 +119,8 @@ const Rig = (() => {
     J.liver = V.mad(V.mad(V.mad(J.hip, up, 0.2), cr, 0.16), cf, 0.05);
     const ls = V.mad(V.mad(J.neck, cr, -0.18), up, -0.045), rs = V.mad(V.mad(J.neck, cr, 0.18), up, -0.045);
     const reach = (s, h) => { const d = V.sub(h, s); return V.mad(s, V.norm(d), 0.05 * clamp((V.len(d) - 0.3) / 0.3, 0, 1)); };
-    J.ls = reach(ls, P.lh); J.rs = reach(rs, P.rh);
+    const roll = f => V.lerp(k0[f] || [0, 0, 0], k1[f] || [0, 0, 0], e); // a shoulder a pose rolls forward or lifts
+    J.ls = V.add(reach(ls, P.lh), roll('lsh')); J.rs = V.add(reach(rs, P.rh), roll('rsh'));
     J.lhip = V.mad(V.mad(J.hip, pr, -0.095), up, -0.03); J.rhip = V.mad(V.mad(J.hip, pr, 0.095), up, -0.03);
     const floor = (p, m) => p[1] < m ? [p[0], m, p[2]] : p;
     const eDef = s => V.norm(V.add(V.add(V.mul(up, -0.8), V.mul(cr, 0.5 * s)), V.mul(cf, -0.25)));
@@ -369,7 +370,7 @@ const Rig = (() => {
     const bl = BONES.map(([i, j]) => V.len(V.sub(J[PTS[i]], J[PTS[j]]))), w = GIVE.slice();
     if (J.la[1] < .13) w[9] = .2; if (J.ra[1] < .13) w[10] = .2;
     if (c) for (let i = 0; i < p.length; i++) p[i] += c[i];
-    return { p, ends, root, len, bl, w };
+    return { p, ends, root, len, bl, w, cf: J.cf };
   };
   const clo = new Float64Array(8); // closest points of two segments: s, t, normal xyz, distance
   function closest(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz) {
@@ -406,7 +407,8 @@ const Rig = (() => {
         const k = .8 / (ease(A, i, s) + ease(B, j, t)); shove(A, i, s, x, y, z, d, k); shove(B, j, t, x, y, z, -d, k);
       });
       for (const F of [A, B]) {
-        own(F, (i, j, d) => { any = true; const s = clo[0], t = clo[1], l = clo[5] || 1, x = clo[2] / l, y = clo[3] / l, z = clo[4] / l, k = .7 / (ease(F, i, s) + ease(F, j, t)); shove(F, i, s, x, y, z, d, k); shove(F, j, t, x, y, z, -d, k); });
+        own(F, (i, j, d) => { any = true; const s = clo[0], t = clo[1], l = clo[5] || 1; let x = clo[2] / l, y = clo[3] / l, z = clo[4] / l; const back = j ? 0 : -(x * F.cf[0] + y * F.cf[1] + z * F.cf[2]); if (back > -.2) { const g = back + .5; x += F.cf[0] * g; y += F.cf[1] * g; z += F.cf[2] * g; const q = Math.hypot(x, y, z) || 1; x /= q; y /= q; z /= q; } // an arm comes round to the front of its own chest, never out of the back
+          const k = .7 / (ease(F, i, s) + ease(F, j, t)); shove(F, i, s, x, y, z, d, k); shove(F, j, t, x, y, z, -d, k); });
         for (let r = 0; r < 2; r++) { BONES.forEach(([i, j], q) => rod(F, i, j, F.bl[q])); ROOTED.forEach(([, i, j], q) => rod(F, i, j, F.len[q], q)); }
         FOLDS.forEach(([i, j, L, off]) => { const p = F.p, o = off * 3, x = p[j * 3] - p[i * 3] - F.root[o], y = p[j * 3 + 1] - p[i * 3 + 1] - F.root[o + 1], z = p[j * 3 + 2] - p[i * 3 + 2] - F.root[o + 2]; if (x * x + y * y + z * z < L * L) rod(F, i, j, L, off); });
         for (let i = 0; i < N; i++) { const m = i === 0 ? .12 : i === 1 ? .13 : i === 2 ? .11 : i < 9 ? .05 : .075; if (F.p[i * 3 + 1] < m) F.p[i * 3 + 1] = m; }
