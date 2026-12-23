@@ -715,6 +715,10 @@ const Rig = (() => {
     const w = cv.width, h = cv.height; if (!w || !h) return true;
     const cur = renderer.getSize(new T.Vector2()); if (cur.x !== w || cur.y !== h) renderer.setSize(w, h, false);
     const { A, B, s } = (view.clip.fix ? state : posed)(view.clip, view.t, view.clock || 0);
+    // hands open to hold something or to post on the mat, and close to guard and to strike
+    [[A, 'a'], [B, 'b']].forEach(([J, me]) => ['l', 'r'].forEach(q => {
+      const f = q + 'h', target = k => typeof k[me][f] === 'string' ? k[me][f] : k[me][f][0], blow = k => k.hit && view.clip.p !== 'submission' && k.hit[0] !== me && String(target(k)).slice(2) === k.hit.slice(2);
+      const holds = k => grips(k[me], f) && !blow(k) ? 1 : 0, e = s.e; J[q + 'open'] = Math.max(holds(s.p) * (1 - e) + holds(s.k) * e, blow(s.k) || blow(s.p) ? 0 : clamp((.2 - J[q + 'w'][1]) / .08, 0, 1)); }));
     figs.a.pose(A, view, h, view.solo ? null : B); figs.b.pose(B, view, h, A);
     figs.b.root.visible = !view.solo; mat.visible = view.floor !== false;
     fence.visible = view.clip.fence !== undefined; if (fence.visible) fence.position.set(view.clip.fence, 0, 0);

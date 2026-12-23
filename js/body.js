@@ -5,6 +5,8 @@ const Body = (() => {
   const raw = Uint8Array.from(atob(D.b64), c => c.charCodeAt(0)).buffer, n = D.n; let o = 0;
   const take = (T, k) => { const a = new T(raw, o, k); o += k * T.BYTES_PER_ELEMENT; return a; };
   const pos = [take(Int16Array, n * 3), take(Int16Array, n * 3)], zone = take(Int16Array, n * 6), face = take(Uint16Array, D.f * 3), bi = take(Uint8Array, n * 4), bw = take(Uint8Array, n * 4);
+  // the mesh was made with half-open hands: these offsets close each one into a fist, and a pose picks anything in between
+  const shut = new Float32Array(n * 3); if (D.fist) { const k = D.fist.n, r = Uint8Array.from(atob(D.fist.b64), c => c.charCodeAt(0)).buffer, id = new Uint16Array(r, 0, k), d = new DataView(r, k * 2); for (let i = 0; i < k; i++) for (let c = 0; c < 3; c++) shut[id[i] * 3 + c] = d.getInt16((i * 3 + c) * 2, true) / 10000; }
   const R = Object.fromEntries(Object.entries(D.rest).map(([k, p]) => [k, V.mul(p, .01)])), seg = Object.fromEntries(D.seg.map((s, i) => [s, i]));
   // frames are [x, y, z] axis triples: y runs along the bone, z is the front hint
   const frame = (y, z) => { const Y = V.norm(y), Z = V.ortho(z, Y); return [V.cross(Y, Z), Y, Z]; };
@@ -105,18 +107,20 @@ const Body = (() => {
   // One round of subdivision, rounding each new point towards the surface its neighbours imply. Both fighters share the result.
   const fine = (() => {
     let made; return () => {
-      if (made) return made; const P = Array.from(pos[1], v => v / 10000), N = vertexNormals(P, face), Z = [], B = Array.from(bi), W = Array.from(bw, v => v / 255), I = [], mids = new Map();
+      if (made) return made; const P = Array.from(pos[1], v => v / 10000), N = vertexNormals(P, face), P2 = P.map((v, i) => v + shut[i]), N2 = vertexNormals(P2, face), Z = [], B = Array.from(bi), W = Array.from(bw, v => v / 255), I = [], mids = new Map();
       for (let i = 0; i < n; i++) Z.push(zone[i * 6] / 100, zone[i * 6 + 1] / 100, zone[i * 6 + 2] / 100, zone[i * 6 + 3] / 100);
       const middle = (a, b) => {
-        const key = a < b ? a * 65536 + b : b * 65536 + a; if (mids.has(key)) return mids.get(key); const id = P.length / 3, m = [0, 1, 2].map(k => (P[a * 3 + k] + P[b * 3 + k]) / 2), q = [0, 0, 0];
-        for (const v of [a, b]) { let d = 0; for (let k = 0; k < 3; k++) d += (m[k] - P[v * 3 + k]) * N[v * 3 + k]; for (let k = 0; k < 3; k++) q[k] += (m[k] - d * N[v * 3 + k]) / 2; }
-        for (let k = 0; k < 3; k++) P.push(m[k] * .35 + q[k] * .65); for (let k = 0; k < 4; k++) Z.push((Z[a * 4 + k] + Z[b * 4 + k]) / 2);
+        const key = a < b ? a * 65536 + b : b * 65536 + a; if (mids.has(key)) return mids.get(key); const id = P.length / 3;
+        for (const [P0, N0] of [[P, N], [P2, N2]]) { const m = [0, 1, 2].map(k => (P0[a * 3 + k] + P0[b * 3 + k]) / 2), q = [0, 0, 0];
+          for (const v of [a, b]) { let d = 0; for (let k = 0; k < 3; k++) d += (m[k] - P0[v * 3 + k]) * N0[v * 3 + k]; for (let k = 0; k < 3; k++) q[k] += (m[k] - d * N0[v * 3 + k]) / 2; }
+          for (let k = 0; k < 3; k++) P0.push(m[k] * .35 + q[k] * .65); }
+        for (let k = 0; k < 4; k++) Z.push((Z[a * 4 + k] + Z[b * 4 + k]) / 2);
         const w = new Map(); for (const v of [a, b]) for (let k = 0; k < 4; k++) if (W[v * 4 + k]) w.set(B[v * 4 + k], (w.get(B[v * 4 + k]) || 0) + W[v * 4 + k]);
         const top = [...w].sort((x, y) => y[1] - x[1]).slice(0, 4), sum = top.reduce((s, x) => s + x[1], 0); for (let k = 0; k < 4; k++) { B.push(top[k] ? top[k][0] : 0); W.push(top[k] ? top[k][1] / sum : 0); }
         mids.set(key, id); return id;
       };
       for (let t = 0; t < face.length; t += 3) { const [a, b, c] = [face[t], face[t + 1], face[t + 2]], d = middle(a, b), e = middle(b, c), f = middle(c, a); I.push(a, d, f, d, b, e, f, e, c, d, e, f); }
-      return made = { P: Float32Array.from(P), Z: Float32Array.from(Z), B: Float32Array.from(B), W: Float32Array.from(W), I: Uint32Array.from(I) };
+      return made = { P: Float32Array.from(P), G: Float32Array.from(P2, (v, i) => v - P[i]), Z: Float32Array.from(Z), B: Float32Array.from(B), W: Float32Array.from(W), I: Uint32Array.from(I) };
     };
   })();
 
@@ -188,17 +192,17 @@ const Body = (() => {
       if (y < 148 || ax > 12) continue;
       sculpt(c, base, a, x, y, z, ax);
     }
-    const normals = vertexNormals(base, S.I), g = new T.BufferGeometry(), za = new Float32Array(count * 3), zb = new Float32Array(count * 3);
+    const normals = vertexNormals(base, S.I), closed = vertexNormals(base.map((v, i) => v + S.G[i]), S.I).map((v, i) => v - normals[i]), g = new T.BufferGeometry(), za = new Float32Array(count * 3), zb = new Float32Array(count * 3);
     for (let i = 0; i < count; i++) { za.set(S.Z.subarray(i * 4, i * 4 + 3), i * 3); zb.set(growth(c, flat[i * 3] * 100, flat[i * 3 + 1] * 100, flat[i * 3 + 2] * 100), i * 3); }
-    const fill = q => { q.setAttribute('position', sizeOf(base, 3)); q.setAttribute('normal', sizeOf(normals, 3)); q.setAttribute('rest', sizeOf(flat, 3)); q.setAttribute('za', sizeOf(za, 3)); q.setAttribute('zb', sizeOf(zb, 3)); q.setAttribute('bi', sizeOf(S.B, 4)); q.setAttribute('bw', sizeOf(S.W, 4)); return q; };
+    const fill = q => { q.setAttribute('position', sizeOf(base, 3)); q.setAttribute('normal', sizeOf(normals, 3)); q.setAttribute('rest', sizeOf(flat, 3)); q.setAttribute('shut', sizeOf(S.G, 3)); q.setAttribute('shutn', sizeOf(closed, 3)); q.setAttribute('za', sizeOf(za, 3)); q.setAttribute('zb', sizeOf(zb, 3)); q.setAttribute('bi', sizeOf(S.B, 4)); q.setAttribute('bw', sizeOf(S.W, 4)); return q; };
     fill(g).setIndex(sizeOf(S.I, 1));
 
     const col = h => ({ value: new T.Color(h).convertSRGBToLinear() }), M3 = () => ({ value: new T.Vector3() });
-    const U = { uM: { value: new Float32Array(M.length) }, uSkin: col(c.skin), uKit: col(c.kit), uDark: col(c.dark), uHair: col(c.hair), uLip: col(c.lip), uIris: col(c.iris), uBand: col(c.band), uBeardC: col(c.beardColor || c.hair), uCrop: { value: c.crop ? 1 : 0 }, uTash: { value: c.grow.tash }, uCut: { value: c.cut }, uHem: { value: c.hem }, uTat: { value: c.tattoos ? 1 : 0 }, uInk: { value: inkMap(T, c.tattoos) },
+    const U = { uM: { value: new Float32Array(M.length) }, uFist: { value: new T.Vector2(1, 1) }, uSkin: col(c.skin), uKit: col(c.kit), uDark: col(c.dark), uHair: col(c.hair), uLip: col(c.lip), uIris: col(c.iris), uBand: col(c.band), uBeardC: col(c.beardColor || c.hair), uCrop: { value: c.crop ? 1 : 0 }, uTash: { value: c.grow.tash }, uCut: { value: c.cut }, uHem: { value: c.hem }, uTat: { value: c.tattoos ? 1 : 0 }, uInk: { value: inkMap(T, c.tattoos) },
       uSway: M3(), uPx: { value: .001 }, uSun: { value: new T.Vector3(-1.6, 4.2, 2.6).normalize() } };
-    const HEAD = 'attribute vec3 rest,za,zb;varying vec3 vR,vA,vB;\n' + SKIN;
+    const HEAD = 'attribute vec3 rest,za,zb,shut,shutn;uniform vec2 uFist;varying vec3 vR,vA,vB;\n' + SKIN;
     const build = (name, m, frag) => { // lit material and matching shadow material that skin the same way
-      const vert = s => { s.vertexShader = HEAD + s.vertexShader.replace('#include <beginnormal_vertex>', 'bones();vec3 objectNormal=turn(normal);').replace('#include <begin_vertex>', `bones();vR=rest*100.;vA=za;vB=zb;vec3 transformed=at(position);`); Object.assign(s.uniforms, U); };
+      const vert = s => { s.vertexShader = HEAD + s.vertexShader.replace('#include <beginnormal_vertex>', 'bones();float fist=rest.x>0.?uFist.x:uFist.y;vec3 objectNormal=turn(normal+shutn*fist);').replace('#include <begin_vertex>', `bones();vR=rest*100.;vA=za;vB=zb;vec3 transformed=at(position+shut*(rest.x>0.?uFist.x:uFist.y));`); Object.assign(s.uniforms, U); };
       m.onBeforeCompile = s => { vert(s); s.fragmentShader = frag(s.fragmentShader); }; m.customProgramCacheKey = () => name;
       const d = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide }); d.onBeforeCompile = s => { vert(s); }; d.customProgramCacheKey = () => name + '-depth'; return d;
     };
@@ -377,7 +381,7 @@ const Body = (() => {
     const spring = (k, d, max) => { let at = null, v = [0, 0, 0]; return { reset(p) { at = p.slice(); v = [0, 0, 0]; }, run(p, dt) { if (!at || V.len(V.sub(p, at)) > .6) this.reset(p); for (let left = dt; left > 0; left -= .006) { const h = Math.min(left, .006); v = V.add(v, V.mul(V.sub(V.mul(V.sub(p, at), k), V.mul(v, d)), h)); at = V.mad(at, v, h); } const lag = V.sub(at, p), l = V.len(lag); return l > max ? V.mul(lag, max / l) : lag; } }; };
     const looks = new WeakMap(); // hair and cloth keep their own state for every picture being drawn
     return { root, pose(J, view, height, opp) {
-      bones(J); U.uM.value.set(M); U.uPx.value = .4617 / Math.max(1, height || 400); const own = view.key || view;
+      bones(J); U.uM.value.set(M); U.uFist.value.set(1 - (J.lopen || 0), 1 - (J.ropen || 0)); U.uPx.value = .4617 / Math.max(1, height || 400); const own = view.key || view;
       const now = performance.now(), tip = V.mad(J.head, J.hu, .12); let st = looks.get(own); if (!st) looks.set(own, st = { hair: spring(260, 15, .09), at: 0 }); const dt = (now - st.at) / 1000; st.at = now; if (dt > .15) st.hair.reset(tip);
       U.uSway.value.set(...V.mul(st.hair.run(tip, Math.min(dt, .12)), 11)); cloth.run(own, dt, J, opp);
     } };
