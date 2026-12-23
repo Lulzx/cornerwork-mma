@@ -21,6 +21,7 @@ Add `?figures=simple` before the `#` in the URL to see the simple mannequin figu
 - `img/`: still pictures of each move, made by `tools/pictures.js`. Run it again after changing the moves, rig or bodies
 - `js/sound.js`: sound effects, synthesised in the browser
 - `js/app.js`: pages, controls, quiz and combo builder
+- `sw.js`, `site.webmanifest`: let the site work without a connection and be added to a home screen
 
 ## Deploy
 

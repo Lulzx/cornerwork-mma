@@ -360,4 +360,17 @@ addEventListener('hashchange', () => { spots[here] = scrollY; here = entry(); co
 addEventListener('pagehide', () => { spots[here] = scrollY; try { sessionStorage.setItem('cornerwork.scroll', JSON.stringify(spots)); } catch {} });
 $('#skip').onclick = e => { e.preventDefault(); main.focus(); };
 const first = route(true); if (first && !(here in spots)) first.scrollIntoView(); else scrollTo(0, spots[here] || 0); requestAnimationFrame(tick);
+/* Save the site on the device once everything on screen is done, so it opens in a gym with no signal. sw.js serves the copies.
+   Visitors who ask their browser to save data only keep what they have already downloaded. */
+async function store() {
+  if (!('serviceWorker' in navigator) || !window.caches) return;
+  try {
+    await navigator.serviceWorker.register('sw.js'); const c = await caches.open('cornerwork'), light = navigator.connection && navigator.connection.saveData;
+    const used = performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin) || /^https:\/\/fonts\./.test(u)), all = Object.values(MOVES).flatMap(m => [`img/${m.id}.webp`, ...(m.p === 'position' ? [`img/${m.id}-map.webp`] : [])]);
+    const want = [...new Set(['./', 'site.webmanifest', ...used, ...(light ? [] : ['img/hero.webp', 'img/icon-192.png', 'licenses/MHR.txt', ...all])].map(u => new URL(u, location.href.split(/[?#]/)[0]).href))]; let lost = 0;
+    for (const u of want) if (!await c.match(u)) try { const r = await fetch(u); if (r.ok) await c.put(u, r); else lost++; } catch { lost++; }
+    if (!lost && !light) $('#saved').textContent = ' This guide is saved on your device and opens without a connection.';
+  } catch {} // private windows and full disks: the site simply stays online-only
+}
+addEventListener('load', () => setTimeout(store, 2500));
 }
