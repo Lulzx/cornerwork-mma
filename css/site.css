@@ -46,6 +46,8 @@ main:focus,h1:focus{outline:0}main{min-height:100vh;min-height:100svh}
 .styles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
 .styles a,.card{display:flex;flex-direction:column;text-decoration:none;color:var(--ink);background:var(--paper);border:2px solid var(--line);transition:transform .2s var(--out)}
 .styles canvas,.card canvas{aspect-ratio:4/3;background:var(--yellow);height:auto}
+.pict{display:block;position:relative;aspect-ratio:4/3;background:var(--yellow);overflow:hidden}.pict img{display:block;width:100%;height:100%;object-fit:cover}
+.pict canvas,.card .pict canvas,.styles .pict canvas{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;background:none;opacity:0}.pict.live canvas{opacity:1}.pict.live img{visibility:hidden}
 .styles div,.card div{padding:12px 14px 14px}
 .styles h3,.card h3{font-size:27px}.styles p{font-size:15px;color:var(--soft);line-height:1.4;margin-top:4px}
 .card small{font-size:14px;color:var(--soft);display:block;margin-top:3px;line-height:1.4}
@@ -106,8 +108,8 @@ main:focus,h1:focus{outline:0}main{min-height:100vh;min-height:100svh}
 .map svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .map path{fill:none;stroke:var(--black);stroke-width:2;opacity:.22}.map path.hot{stroke:var(--red);stroke-width:4;opacity:1}
 .node{position:absolute;transform:translate(-50%,-50%);width:clamp(94px,30%,140px);padding:0;border:2px solid var(--black);background:var(--mat);color:var(--black);font-weight:800;font-size:14px;line-height:1.2}
-.node canvas{aspect-ratio:3/2}.node span{display:block;padding:5px 4px 6px;background:#fff;border-top:2px solid var(--black)}
-.node[aria-pressed=true] span{background:var(--black);color:#fff}.node.end{background:var(--red)}.node.end span{background:var(--red);color:#fff;border:0;padding:12px 4px}
+.node canvas{aspect-ratio:3/2}.node .pict{aspect-ratio:3/2;background:var(--mat)}.node .name,.node.end span{display:block;padding:5px 4px 6px;background:#fff;border-top:2px solid var(--black)}
+.node[aria-pressed=true] .name{background:var(--black);color:#fff}.node.end{background:var(--red)}.node.end span{background:var(--red);color:#fff;border:0;padding:12px 4px}
 .side canvas{height:300px;background:var(--mat);border:2px solid var(--black)}
 .exits{list-style:none;padding:0;margin:14px 0 0;border-top:2px solid var(--black)}
 .exits a{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:11px 2px;border-bottom:2px solid var(--black);text-decoration:none;font-weight:800}

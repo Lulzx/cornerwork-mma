@@ -15,3 +15,5 @@ wrangler.jsonc
 
 README.md
 .gitignore
+tools
+img/made-from.txt

@@ -18,6 +18,7 @@ Add `?figures=simple` before the `#` in the URL to see the simple mannequin figu
 - `js/learn.js`: written guides, glossary and practice notes for each move
 - `js/rig.js`: poses, limb solving, body contact and drawing
 - `js/body.js`, `js/body-data.js`: the fighters' bodies, hair and tattoos (colours and options are `look` in `js/rig.js`)
+- `img/`: still pictures of each move, made by `tools/pictures.js`. Run it again after changing the moves, rig or bodies
 - `js/sound.js`: sound effects, synthesised in the browser
 - `js/app.js`: pages, controls, quiz and combo builder
 

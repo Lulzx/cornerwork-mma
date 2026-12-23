@@ -21,13 +21,31 @@ const still = m => { // the most telling moment of a move
   if (m.p === 'takedown') return m.marks[Math.max(1, m.keys.length - 2)].b;
   return m.marks[m.p === 'position' ? (m.id === 'stance' ? 0 : 1) : Math.max(1, m.keys.length - 2)].b;
 };
+Rig.still = still; // tools/pictures.js draws the same moment
+const simple = /figures=simple/.test(location.search); // the plain mannequins have no ready-made pictures, so those are drawn on the spot
+const pic = (id, map) => simple ? `<canvas data-m="${id}" aria-hidden="true"></canvas>` : `<span class="pict" data-m="${id}"><img src="img/${id}${map ? '-map' : ''}.webp" width="${map ? 300 : 520}" height="${map ? 200 : 390}" alt="" loading="lazy" decoding="async"></span>`;
 const shot = (cv, m, t = still(m)) => { if (!arrived) return; size(cv); Rig.prepare(m); Rig.draw(cv, { clip: m, t, az: m.cam[0], el: m.cam[1] }); };
 const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { seen.unobserve(e.target); queue.push(e.target); } }), { rootMargin: '300px' });
 function thumbs(root) {
-  $$('canvas[data-m]', root).forEach(cv => {
-    seen.observe(cv); const host = cv.closest('a,button'), m = MOVES[cv.dataset.m]; if (!host || calm) return;
-    let v; const on = () => { if (!v && Rig.ready()) { v = { cv, clip: m, t: 0, az: m.cam[0], el: m.cam[1], speed: 1, play: true }; views.push(v); } }, off = () => { if (v) { views = views.filter(x => x !== v); v = null; shot(cv, m); } };
-    host.addEventListener('pointerenter', e => e.pointerType === 'mouse' && on()); host.addEventListener('pointerleave', off); host.addEventListener('focus', () => host.matches(':focus-visible') && on()); host.addEventListener('blur', off);
+  $$('[data-m]', root).forEach(el => {
+    if (el.dataset.wired) return; el.dataset.wired = 1; // some pages ask twice
+    const cv = simple ? el : document.createElement('canvas'), host = el.closest('a,button'), m = MOVES[el.dataset.m];
+    if (simple) seen.observe(el);
+    if (!host || calm) return;
+    let v; // pointing at a picture plays the move on top of it
+    const on = () => {
+      if (v || !Rig.ready()) return;
+      v = { cv, clip: m, t: 0, az: m.cam[0], el: m.cam[1], speed: 1, play: true, onframe: () => m.fix && el.classList.add('live') };
+      if (!simple) el.append(cv);
+      views.push(v);
+    };
+    const off = () => {
+      if (!v) return;
+      views = views.filter(x => x !== v); v = null;
+      if (simple) shot(cv, m); else { cv.remove(); el.classList.remove('live'); }
+    };
+    host.addEventListener('pointerenter', e => e.pointerType === 'mouse' && on()); host.addEventListener('pointerleave', off);
+    host.addEventListener('focus', () => host.matches(':focus-visible') && on()); host.addEventListener('blur', off);
   });
 }
 function tick(now) {
@@ -52,7 +70,7 @@ function tick(now) {
 }
 addEventListener('resize', () => { $$('canvas[data-m]').forEach(cv => { if (cv.dataset.drawn && !queue.includes(cv)) queue.push(cv); }); views.forEach(v => v.dirty = true); });
 
-const card = (id, why) => { const m = MOVES[id]; return `<a class="card" href="#${id}">${learned.has(id) ? '<span class="done">Learned</span>' : ''}<canvas data-m="${id}" aria-hidden="true"></canvas><div><h3>${m.n}</h3>${why ? `<p>${why}</p>` : `<small>${m.p === 'position' ? 'Position' : style[m.d].n} · ${LEVEL[m.lv]}</small>`}</div></a>`; };
+const card = (id, why) => { const m = MOVES[id]; return `<a class="card" href="#${id}">${learned.has(id) ? '<span class="done">Learned</span>' : ''}${pic(id)}<div><h3>${m.n}</h3>${why ? `<p>${why}</p>` : `<small>${m.p === 'position' ? 'Position' : style[m.d].n} · ${LEVEL[m.lv]}</small>`}</div></a>`; };
 
 /* ---------- stage: canvas, orbit, transport ---------- */
 const ICON = { play: '<svg viewBox="0 0 18 18"><path d="M3 1l13 8-13 8z"/></svg>', pause: '<svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg>', prev: '<svg viewBox="0 0 18 18"><path d="M2 1h3v16H2zM16 1v16L6 9z"/></svg>', next: '<svg viewBox="0 0 18 18"><path d="M13 1h3v16h-3zM2 1l10 8-10 8z"/></svg>' };
@@ -98,7 +116,7 @@ function home() {
     <div class="go">${todo ? `<a class="btn solid" href="#${todo}">${learned.size ? 'Continue: ' + MOVES[todo].n : 'Start with the stance'}</a>` : ''}<a class="btn" href="#moves">Browse all moves</a></div></div>
     <div class="pic"><canvas id="reel" role="img" aria-label="Two animated fighters demonstrating moves"></canvas><div class="now"><button id="hush"></button><a id="now" href="#highkick"></a></div></div></section>
   <section class="band"><div class="head"><h2>Eight arts, one sport</h2><p>Each brings something the others lack, and each has to change once the rules allow everything.</p></div>
-    <div class="styles">${STYLES.map(s => `<a href="#style-${s.id}"><canvas data-m="${s.show}" aria-hidden="true"></canvas><div><h3>${s.n}</h3><p>${s.line}</p></div></a>`).join('')}</div></section>
+    <div class="styles">${STYLES.map(s => `<a href="#style-${s.id}">${pic(s.show)}<div><h3>${s.n}</h3><p>${s.line}</p></div></a>`).join('')}</div></section>
   <section class="band tint"><div class="head"><h2>Where every exchange begins</h2><p>Know the ten positions first. Every technique starts in one and ends in another.</p></div>
     <div class="row" tabindex="0" role="group" aria-label="Positions">${all.filter(m => m.p === 'position').map(m => card(m.id)).join('')}</div>
     <div class="go"><a class="btn solid" href="#positions">Open the position map</a></div></section>
@@ -159,7 +177,7 @@ const SPOT = { stance: [50, 8], clinch: [17, 21], overunder: [83, 21], headlock:
 let spot = 'stance';
 function positions() {
   main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Position map</h1><p class="lead">A fight moves between these places. Choose one to see every technique that leaves it and where it lands you.</p>
-    <div class="mapwrap"><div class="map" id="map"><svg aria-hidden="true"></svg>${Object.entries(SPOT).map(([id, [x, y]]) => id === 'finish' ? `<div class="node end" style="left:${x}%;top:${y}%"><span style="text-align:center">Finish</span></div>` : `<button class="node" data-id="${id}" style="left:${x}%;top:${y}%"><canvas data-m="${id}" aria-hidden="true"></canvas><span>${MOVES[id].n}</span></button>`).join('')}</div>
+    <div class="mapwrap"><div class="map" id="map"><svg aria-hidden="true"></svg>${Object.entries(SPOT).map(([id, [x, y]]) => id === 'finish' ? `<div class="node end" style="left:${x}%;top:${y}%"><span style="text-align:center">Finish</span></div>` : `<button class="node" data-id="${id}" style="left:${x}%;top:${y}%">${pic(id, true)}<span class="name">${MOVES[id].n}</span></button>`).join('')}</div>
     <div class="side"><canvas id="pv" role="img" aria-label="Selected position"></canvas><div id="info" aria-live="polite"></div></div></div></section>`;
   const v = { cv: $('#pv'), clip: MOVES[spot], t: 0, az: 0, el: 0, speed: .8, play: !calm, dirty: true }; views.push(v);
   const edges = all.filter(m => m.p !== 'position' && m.from !== m.to), svg = $('#map svg');
@@ -235,7 +253,7 @@ const part = (x, name) => {
 const flat = x => typeof x === 'string' ? x : x.warn || (x.t ? x.t.flat() : x.ul || x.ol).join(' ');
 const pages = GUIDES.map(g => ({ g, s: g.s.map(([h, ...ps]) => [h, plain(ps.map(flat).join(' '))]) })); // plain text for searching
 const minutes = g => Math.max(2, Math.round(pages.find(x => x.g === g).s.reduce((n, s) => n + s[1].split(' ').length, 0) / 200));
-const guideCard = g => `<a class="card" href="#guide-${g.id}"><canvas data-m="${g.show}" aria-hidden="true"></canvas><div><h3>${g.n}</h3><p>${g.line}</p></div></a>`;
+const guideCard = g => `<a class="card" href="#guide-${g.id}">${pic(g.show)}<div><h3>${g.n}</h3><p>${g.line}</p></div></a>`;
 const terms = list => `<dl class="terms">${list.map(([t, d, to]) => `<div><dt>${t}</dt><dd>${d}${to ? ` <a href="#${to}">${has(to) ? 'See ' + low(MOVES[to].n) : to === 'combos' ? 'Build one' : 'Read more'}</a>` : ''}</dd></div>`).join('')}</dl>`;
 let asked = '';
 function guides(keepAsked) {
