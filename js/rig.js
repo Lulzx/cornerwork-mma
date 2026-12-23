@@ -130,7 +130,7 @@ const Rig = (() => {
     const ramp = new T.DataTexture(new Uint8Array([140, 205, 255]), 3, 1, T.LuminanceFormat);
     ramp.minFilter = ramp.magFilter = T.NearestFilter; ramp.needsUpdate = true;
     const toon = color => new T.MeshToonMaterial({ color, gradientMap: ramp });
-    const M = { skin: toon(c.skin), kit: toon(c.kit), dark: toon(c.dark), hair: toon(c.hair), ink: toon(INK), trim: toon(0xffffff) };
+    const M = { skin: toon(c.skin), kit: toon(c.kit), dark: toon(c.dark), hair: toon(c.hair), beard: toon(c.beardColor || c.hair), ink: toon(INK), trim: toon(0xffffff) };
     const line = new T.ShaderMaterial({
       side: T.BackSide, uniforms: { w: { value: 0.0075 }, c: { value: new T.Color(INK) } },
       vertexShader: 'uniform float w;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position+normal*w,1.);}',
@@ -150,8 +150,8 @@ const Rig = (() => {
     const sh = loft([[-0.02, .044, .046], [.09, .054, .063, 0, -.018], [.2, .047, .054, 0, -.016], [.34, .031, .034], [.43, .031, .036]]);
     const foot = loft([[-.075, .024, .026, 0, -.04], [-.045, .036, .04, 0, -.03], [.02, .04, .045, 0, -.025], [.1, .045, .03, 0, -.042], [.165, .046, .02, 0, -.052], [.195, .034, .013, 0, -.056]]);
     for (const s of ['l', 'r']) {
-      part(s + 'ua', ua, 'skin'); part(null, sleeve, 'kit', true, parts[s + 'ua']);
-      const d = part(null, ball(.066), 'kit', true, parts[s + 'ua']); d.position.y = .005;
+      part(s + 'ua', ua, 'skin'); part(null, sleeve, c.bare ? 'skin' : 'kit', true, parts[s + 'ua']);
+      const d = part(null, ball(.066), c.bare ? 'skin' : 'kit', true, parts[s + 'ua']); d.position.y = .005;
       part(s + 'fa', fa, 'skin');
       const wrap = part(null, loft([[.2, .037, .039], [.265, .035, .038]]), 'ink', false, parts[s + 'fa']);
       const glove = part(null, ball(.05, .82, 1, 1), 'dark', true, parts[s + 'fa']); glove.position.set(0, .315, .006);
@@ -166,8 +166,7 @@ const Rig = (() => {
     part('head', loft([[-.128, .03, .03, 0, .05], [-.108, .05, .055, 0, .034], [-.06, .066, .082, 0, .014], [.01, .075, .095], [.065, .074, .093], [.105, .056, .072], [.128, .025, .034]]), 'skin');
     const H = parts.head;
     part(null, loft([[-.045, .06, .045, 0, -.052], [.01, .081, .07, 0, -.032], [.06, .082, .094, 0, -.01], [.105, .064, .084, 0, -.004], [.137, .03, .042]]), 'hair', true, H);
-    if (c.bun) { const b = part(null, ball(.042), 'hair', true, H); b.position.set(0, .125, -.075); }
-    if (c.beard) part(null, loft([[-.137, .03, .03, 0, .052], [-.112, .056, .06, 0, .034], [-.065, .07, .074, 0, .018], [-.05, .069, .05, 0, .0]]), 'hair', true, H);
+    if (c.beard) part(null, loft([[-.137, .03, .03, 0, .052], [-.112, .056, .06, 0, .034], [-.065, .07, .074, 0, .018], [-.05, .069, .05, 0, .0]]), 'beard', true, H);
     for (const x of [-1, 1]) {
       const ear = part(null, ball(.02, .55, 1.2, .9), 'skin', true, H); ear.position.set(x * .077, -.01, -.004);
       const eye = part(null, ball(.0095, 1, 1.35, .6), 'ink', false, H); eye.position.set(x * .031, .004, .091);
@@ -178,7 +177,7 @@ const Rig = (() => {
 
     // torso: a skin of rings swept between hips and shoulders, so it bends and twists
     const rings = [[0, .136, .1], [.16, .137, .1], [.34, .15, .11], [.52, .167, .122], [.7, .18, .127], [.84, .176, .114], [.94, .135, .088], [1, .075, .068]], n = 20;
-    const tg = loft(rings.map(r => [r[0], r[1], r[2]]), n); part('torso', tg, 'kit');
+    const tg = loft(rings.map(r => [r[0], r[1], r[2]]), n); part('torso', tg, c.bare ? 'skin' : 'kit');
     const mtx = new T.Matrix4(), v3 = (a) => new T.Vector3(a[0], a[1], a[2]);
     function place(p, at, y, z) { // y: bone axis, z: front hint
       const Y = V.norm(y), Z = V.ortho(z, Y), X = V.cross(Y, Z);
@@ -225,14 +224,14 @@ const Rig = (() => {
     disc(0, 1.75, 0xffd75e, -.012); disc(1.6, 1.68, 0xffffff, -.008);
     const sm = new T.Mesh(new T.CircleGeometry(1.75, 72), new T.ShadowMaterial({ opacity: .3, color: 0x5a2b00 })); sm.rotation.x = -Math.PI / 2; sm.receiveShadow = true; mat.add(sm);
     const look = {
-      a: { skin: 0x9a5a34, kit: 0xe0301e, dark: 0x8f1410, hair: 0x201511, lip: 0x7a3a2a, bun: true },
-      b: { skin: 0xf0bd92, kit: 0x2a5fd0, dark: 0x163a8c, hair: 0x6b3a1c, lip: 0xc97f6a }
+      a: { skin: 0xd39b70, kit: 0xe0301e, dark: 0x8f1410, hair: 0x1f1612, lip: 0xb0705c, iris: 0x4a2c18, beard: 1.5, crop: true, ears: 1, stern: 1, bare: true, band: 0x1b1512 },
+      b: { skin: 0xf3c09c, kit: 0x2a5fd0, dark: 0x163a8c, hair: 0x4a2a18, beardColor: 0x6e3d20, lip: 0xc97f6a, iris: 0x5c7f86, beard: 1.3, ears: .7, quiff: 1, stern: .4, bare: true, tattoos: true, band: 0xffffff }
     };
     // two builds of the fighters: 'real' (scanned-body mesh) and 'mannequin' (built from simple shapes)
     if (!/figures=simple/.test(location.search) && window.FIGURE !== 'mannequin' && typeof Body !== 'undefined' && Body) {
       const ramp = new T.DataTexture(new Uint8Array([140, 205, 255]), 3, 1, T.LuminanceFormat); ramp.minFilter = ramp.magFilter = T.NearestFilter; ramp.needsUpdate = true;
       const line = new T.ShaderMaterial({ side: T.BackSide, uniforms: { w: { value: .0055 }, c: { value: new T.Color(INK) } }, vertexShader: 'uniform float w;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position+normal*w,1.);}', fragmentShader: 'uniform vec3 c;void main(){gl_FragColor=vec4(c,1.);}' });
-      figs = { a: Body.make(T, scene, look.a, 0, ramp, line), b: Body.make(T, scene, look.b, 1, ramp, line) };
+      figs = { a: Body.make(T, scene, look.a, 1, ramp, line), b: Body.make(T, scene, look.b, 1, ramp, line) };
     } else figs = { a: makeFigure(look.a), b: makeFigure(look.b) };
     const sp = new T.Shape(); for (let i = 0; i < 18; i++) { const r = i % 2 ? .1 : .21, a = i / 18 * Math.PI * 2; sp[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
     star = new T.Group();
@@ -325,6 +324,7 @@ const Rig = (() => {
   }
   function contacts(A, B, fn) {
     for (let i = 0; i < CAPS.length; i++) {
+      if (A.free && A.free.includes(CAPS[i][1])) continue; // a limb the keyframe tucks between the bodies on purpose
       const ca = CAPS[i], i0 = ca[2] * 3, i1 = ca[3] * 3, e = i * 6, a = A.p, x = A.ends, ax = a[i0] + x[e], ay = a[i0 + 1] + x[e + 1], az = a[i0 + 2] + x[e + 2], bx = a[i1] + x[e + 3], by = a[i1 + 1] + x[e + 4], bz = a[i1 + 2] + x[e + 5];
       for (let j = 0; j < CAPS.length; j++) {
         const cb = CAPS[j], j0 = cb[2] * 3, j1 = cb[3] * 3, g = j * 6, b = B.p, y = B.ends, R = ca[4] + cb[4];
@@ -359,7 +359,7 @@ const Rig = (() => {
     const M = N * 3, w = clip.work || (clip.work = { i: 0, n: Math.ceil(clip.total / 1000 * HZ) + 2, a: [], b: [] }), t0 = performance.now();
     while (w.i < w.n) {
       const S = posed(clip, w.i * 1000 / HZ, 0), pa = w.a[w.i - 1], pb = w.b[w.i - 1], A0 = body(S.A), B0 = body(S.B), start = c => c && c.map(v => v * .9);
-      const A = body(S.A, start(pa)), B = body(S.B, start(pb)); separate(A, B); if (!w.i) for (let q = 0; q < 3; q++) separate(A, B);
+      const A = body(S.A, start(pa)), B = body(S.B, start(pb)); A.free = S.s.k.free; separate(A, B); if (!w.i) for (let q = 0; q < 3; q++) separate(A, B);
       w.a.push(A.p.map((v, i) => v - A0.p[i])); w.b.push(B.p.map((v, i) => v - B0.p[i])); w.i++;
       if (performance.now() - t0 > budget && w.i < w.n) return false;
     }
