@@ -25,7 +25,10 @@ Add `?figures=simple` before the `#` in the URL to see the simple mannequin figu
 
 ## Deploy
 
+    node tools/stamp.js
     npx wrangler deploy
+
+The first command puts a fingerprint of each file into its address in `index.html`, so visitors never get a mix of old and new files.
 
 ## Credits
 

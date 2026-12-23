@@ -418,6 +418,7 @@ async function store() {
     const used = performance.getEntriesByType('resource').map(e => e.name).filter(u => u.startsWith(location.origin) || /^https:\/\/fonts\./.test(u)), all = Object.values(MOVES).flatMap(m => [`img/${m.id}.webp`, ...(m.p === 'position' ? [`img/${m.id}-map.webp`] : [])]);
     const want = [...new Set(['./', 'site.webmanifest', ...used, ...(light ? [] : ['img/hero.webp', 'img/icon-192.png', 'licenses/MHR.txt', ...all])].map(u => new URL(u, location.href.split(/[?#]/)[0]).href))]; let lost = 0;
     for (const u of want) if (!await c.match(u)) try { const r = await fetch(u); if (r.ok) await c.put(u, r); else lost++; } catch { lost++; }
+    if (!lost) for (const r of await c.keys()) { const u = new URL(r.url); if (u.search && u.origin === location.origin && !want.includes(r.url)) await c.delete(r); } // files of earlier versions
     if (!lost && !light) $('#saved').textContent = ' This guide is saved on your device and opens without a connection.';
   } catch {} // private windows and full disks: the site simply stays online-only
 }
