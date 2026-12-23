@@ -1,0 +1,29 @@
+# Cornerwork
+
+An interactive site for learning MMA: 10 positions and 39 moves, each animated in 3D with steps, counters and follow-ups.
+
+Live: https://cornerwork-mma.lulz.workers.dev
+
+## Run it
+
+No build step. Serve the folder and open it:
+
+    python3 -m http.server 8123
+
+Add `?figures=simple` before the `#` in the URL to see the simple mannequin figures.
+
+## Files
+
+- `js/moves.js`: every position and move, with its text and keyframes
+- `js/rig.js`: poses, limb solving, body contact and drawing
+- `js/body.js`, `js/body-data.js`: the fighters' bodies
+- `js/sound.js`: sound effects, synthesised in the browser
+- `js/app.js`: pages, controls, quiz and combo builder
+
+## Deploy
+
+    npx wrangler deploy
+
+## Credits
+
+Bodies are adapted from Meta's Momentum Human Rig (Apache 2.0, see `licenses/MHR.txt`). 3D drawing uses [three.js](https://threejs.org) (MIT).

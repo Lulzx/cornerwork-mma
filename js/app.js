@@ -1,0 +1,225 @@
+{
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const main = $('#main'), all = Object.values(MOVES), calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const style = Object.fromEntries(STYLES.map(s => [s.id, s])), LEVEL = { 1: 'Beginner', 2: 'Intermediate', 3: 'Advanced' };
+const placeName = id => id === 'finish' ? 'The finish' : MOVES[id].n;
+
+/* what this visitor has marked as learned, kept in their browser */
+const learned = new Set((() => { try { return JSON.parse(localStorage.getItem('cornerwork.learned')) || []; } catch { return []; } })());
+const keep = () => { try { localStorage.setItem('cornerwork.learned', JSON.stringify([...learned])); } catch {} };
+
+/* ---------- drawing loop ---------- */
+let views = [], queue = [], clock = 0, last = 0;
+function size(cv) { const r = Math.min(devicePixelRatio || 1, 2), w = Math.round(cv.clientWidth * r), h = Math.round(cv.clientHeight * r); if (w && (cv.width !== w || cv.height !== h)) { cv.width = w; cv.height = h; } }
+const still = m => { // the most telling moment of a move
+  const i = m.keys.findIndex(k => k.hit);
+  if (m.p === 'submission') return m.total;
+  if (i >= 0) return m.marks[i].b + 90;
+  if (m.p === 'takedown') return m.marks[Math.max(1, m.keys.length - 2)].b;
+  return m.marks[m.p === 'position' ? (m.id === 'stance' ? 0 : 1) : Math.max(1, m.keys.length - 2)].b;
+};
+const shot = (cv, m, t = still(m)) => { size(cv); Rig.prepare(m); Rig.draw(cv, { clip: m, t, az: m.cam[0], el: m.cam[1] }); };
+const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { seen.unobserve(e.target); queue.push(e.target); } }), { rootMargin: '300px' });
+function thumbs(root) {
+  $$('canvas[data-m]', root).forEach(cv => {
+    seen.observe(cv); const host = cv.closest('a,button'), m = MOVES[cv.dataset.m]; if (!host || calm) return;
+    let v; const on = () => { if (!v && Rig.ready()) { v = { cv, clip: m, t: 0, az: m.cam[0], el: m.cam[1], speed: 1, play: true }; views.push(v); } }, off = () => { if (v) { views = views.filter(x => x !== v); v = null; shot(cv, m); } };
+    host.addEventListener('pointerenter', e => e.pointerType === 'mouse' && on()); host.addEventListener('pointerleave', off); host.addEventListener('focus', () => host.matches(':focus-visible') && on()); host.addEventListener('blur', off);
+  });
+}
+function tick(now) {
+  const dt = Math.min(60, now - last || 16); last = now; clock += dt / 1000;
+  for (const end = now + (views.some(v => !v.clip.fix) ? 1 : 7); queue.length;) { // thumbnails share a few milliseconds of each frame
+    const cv = queue[0]; if (cv.isConnected) { const m = MOVES[cv.dataset.m]; if (!Rig.prepare(m, Math.max(1, end - performance.now()))) break; shot(cv, m); }
+    queue.shift(); if (performance.now() > end) break;
+  }
+  for (const v of views) {
+    if (!v.cv.isConnected) continue; const r = v.cv.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) continue;
+    if (!v.clip.fix) { v.dirty = true; if (!Rig.prepare(v.clip, 11)) continue; } // work out body contact before the first frame
+    if (v.play) { const was = v.t; v.t += dt * v.speed; if (v.sound) Sound.play(v.clip, was, v.t, v.speed); if (v.t > v.clip.total + 500) { v.t = 0; v.onloop && v.onloop(v); } }
+    if (v.to) { const k = 1 - Math.exp(-dt / 90); v.az += (v.to.az - v.az) * k; v.el += (v.to.el - v.el) * k; if (Math.abs(v.to.az - v.az) + Math.abs(v.to.el - v.el) < .2) v.to = null; v.dirty = true; }
+    if (!v.play && !v.dirty && calm) continue; v.dirty = false;
+    size(v.cv); v.clock = calm ? 0 : clock; // the figures fade across the loop point rather than snapping back
+    v.alpha = v.play ? Math.min(1, Math.max(0, (v.clip.total + 500 - v.t) / 220), v.t / 160 + .05) : 1;
+    if (!Rig.draw(v.cv, v)) { v.cv.replaceWith(Object.assign(document.createElement('p'), { textContent: 'This browser cannot draw the 3D figures. The written steps still cover the whole move.', className: 'lead' })); views = views.filter(x => x !== v); break; }
+    v.onframe && v.onframe(v);
+  }
+  requestAnimationFrame(tick);
+}
+addEventListener('resize', () => { $$('canvas[data-m]').forEach(cv => cv.width && queue.push(cv)); views.forEach(v => v.dirty = true); });
+
+const card = (id, why) => { const m = MOVES[id]; return `<a class="card" href="#${id}">${learned.has(id) ? '<span class="done">Learned</span>' : ''}<canvas data-m="${id}" aria-hidden="true"></canvas><div><h3>${m.n}</h3>${why ? `<p>${why}</p>` : `<small>${m.p === 'position' ? 'Position' : style[m.d].n} · ${LEVEL[m.lv]}</small>`}</div></a>`; };
+
+/* ---------- stage: canvas, orbit, transport ---------- */
+const ICON = { play: '<svg viewBox="0 0 18 18"><path d="M3 1l13 8-13 8z"/></svg>', pause: '<svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg>', prev: '<svg viewBox="0 0 18 18"><path d="M2 1h3v16H2zM16 1v16L6 9z"/></svg>', next: '<svg viewBox="0 0 18 18"><path d="M13 1h3v16h-3zM2 1l10 8-10 8z"/></svg>' };
+const stageHTML = label => `<div class="stage"><canvas id="stage" role="img" aria-label="${label}" tabindex="0"></canvas><span class="hint">Drag to look around</span>
+  <div class="scrub"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position in the animation"><span id="ticks"></span></div>
+  <div class="tools"><button class="tool" id="prev" aria-label="Previous step">${ICON.prev}</button><button class="tool big" id="toggle" aria-label="Pause">${ICON.pause}</button><button class="tool" id="next" aria-label="Next step">${ICON.next}</button>
+  ${[['1', 'Full'], ['.5', '½'], ['.2', '⅕']].map(([v, n]) => `<button class="tool" data-speed="${v}" aria-label="${n} speed" aria-pressed="${v === '1'}">${v === '1' ? '1×' : n + '×'}</button>`).join('')}
+  <button class="tool" data-angle="0">Reset view</button><button class="tool" data-angle="top">Above</button><button class="tool" data-angle="back">Behind</button>
+  <button class="tool" id="sound" aria-pressed="false">Sound</button><button class="tool" id="mirror" aria-pressed="false">Mirror</button><button class="tool" id="solo" aria-pressed="false">Red only</button></div></div>`;
+function stage(clip, onstep) {
+  const cv = $('#stage'), scrub = $('#scrub'), v = { cv, clip, t: 0, az: clip.cam[0], el: clip.cam[1], speed: 1, play: !calm, dirty: true, sound: true };
+  let step = -1; const marks = () => v.clip.keys.map((k, i) => ({ k, i })).filter(x => x.k.t);
+  const setPlay = p => { v.play = p; v.dirty = true; const b = $('#toggle'); b.innerHTML = p ? ICON.pause : ICON.play; b.setAttribute('aria-label', p ? 'Pause' : 'Play'); };
+  const ticks = () => { $('#ticks').innerHTML = marks().map(({ i }) => { const p = v.clip.marks[i].b / v.clip.total; return `<i style="left:calc(9px + (100% - 18px) * ${p.toFixed(4)})"></i>`; }).join(''); };
+  v.go = i => { v.t = v.clip.marks[i].b + 1; setPlay(false); };
+  const jump = d => { const ms = marks(), cur = ms.findIndex(x => x.i >= step), n = (cur + d + ms.length) % ms.length; v.go(ms[n].i); };
+  v.onframe = () => {
+    if (document.activeElement !== scrub || v.play) scrub.value = Math.min(1000, v.t / v.clip.total * 1000);
+    let i = 0; const ks = v.clip.keys; while (i < ks.length - 1 && v.t >= v.clip.marks[i].c) i++; while (i < ks.length - 1 && !ks[i].t) i++;
+    if (i !== step) { step = i; onstep && onstep(i, ks[i]); }
+  };
+  v.load = c => { v.clip = c; v.t = 0; v.az = c.cam[0]; v.el = c.cam[1]; v.to = null; step = -1; ticks(); setPlay(!calm); };
+  scrub.oninput = () => { setPlay(false); v.t = scrub.value / 1000 * v.clip.total; };
+  $('#toggle').onclick = () => setPlay(!v.play); $('#prev').onclick = () => jump(-1); $('#next').onclick = () => jump(1);
+  $$('[data-speed]').forEach(b => b.onclick = () => { v.speed = +b.dataset.speed; $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (!v.play) setPlay(true); });
+  $$('[data-angle]').forEach(b => b.onclick = () => { const [az, el] = v.clip.cam; v.to = { 0: { az, el }, top: { az, el: 82 }, back: { az: az + 180, el: Math.max(el, 12) } }[b.dataset.angle]; });
+  for (const f of ['mirror', 'solo']) $('#' + f).onclick = e => { v[f] = !v[f]; v.dirty = true; e.currentTarget.setAttribute('aria-pressed', v[f]); };
+  const snd = $('#sound'); snd.setAttribute('aria-pressed', Sound.on); snd.onclick = () => { Sound.set(!Sound.on); snd.setAttribute('aria-pressed', Sound.on); };
+  let drag = null;
+  cv.onpointerdown = e => { drag = [e.clientX, e.clientY]; v.to = null; cv.setPointerCapture(e.pointerId); const h = $('.hint'); h && h.remove(); };
+  cv.onpointermove = e => { if (!drag) return; v.az -= (e.clientX - drag[0]) * .5 * (v.mirror ? -1 : 1); v.el = Math.max(-2, Math.min(88, v.el + (e.clientY - drag[1]) * .35)); drag = [e.clientX, e.clientY]; v.dirty = true; };
+  cv.onpointerup = cv.onpointercancel = () => drag = null;
+  cv.onkeydown = e => { const a = { ArrowLeft: () => jump(-1), ArrowRight: () => jump(1), ' ': () => setPlay(!v.play), ArrowUp: () => v.el = Math.min(88, v.el + 8), ArrowDown: () => v.el = Math.max(-2, v.el - 8) }[e.key]; if (a) { e.preventDefault(); a(); v.dirty = true; } };
+  ticks(); setPlay(v.play); views.push(v); return v;
+}
+
+/* ---------- pages ---------- */
+function home() {
+  const reel = ['highkick', 'double', 'cross', 'hipthrow', 'armbar', 'backkick', 'knee', 'triangle'];
+  main.innerHTML = `<section class="band on-yellow hero"><div class="say"><h1 tabindex="-1">See how every move works, and what beats it</h1>
+    <p class="lead">${all.length} positions, strikes, takedowns and submissions from the eight arts behind modern MMA. Turn each one around, slow it down and step through it.</p>
+    <div class="go"><a class="btn solid" href="#stance">Start with the stance</a><a class="btn" href="#moves">Browse all moves</a></div></div>
+    <div class="pic"><canvas id="reel" role="img" aria-label="Two animated fighters demonstrating moves"></canvas><div class="now"><a id="now" href="#highkick"></a></div></div></section>
+  <section class="band"><div class="head"><h2>Eight arts, one sport</h2><p>Each brings something the others lack, and each has to change once the rules allow everything.</p></div>
+    <div class="styles">${STYLES.map(s => `<a href="#style-${s.id}"><canvas data-m="${s.show}" aria-hidden="true"></canvas><div><h3>${s.n}</h3><p>${s.line}</p></div></a>`).join('')}</div></section>
+  <section class="band tint"><div class="head"><h2>Where every exchange begins</h2><p>Know the ten positions first. Every technique starts in one and ends in another.</p></div>
+    <div class="row" tabindex="0" role="group" aria-label="Positions">${all.filter(m => m.p === 'position').map(m => card(m.id)).join('')}</div>
+    <div class="go"><a class="btn solid" href="#positions">Open the position map</a></div></section>
+  <section class="band"><div class="head"><h2>A ten-week order to learn it in</h2><p>Defence comes early on purpose. Mark moves as learned and your progress stays in this browser.</p></div>
+    <ol class="path">${PATH.map(p => { const n = p.ids.filter(i => learned.has(i)).length; return `<li><div><h3>${p.n}</h3><small>${p.w}</small></div><div class="links">${p.ids.map(i => `<a class="chip ${learned.has(i) ? 'got' : ''}" href="#${i}">${MOVES[i].n}</a>`).join('')}</div><div><div class="bar"><i style="width:${n / p.ids.length * 100}%"></i></div><small>${n} of ${p.ids.length} learned</small></div></li>`; }).join('')}</ol></section>
+  <section class="band blue"><div class="two"><div><h2>Put strikes together</h2><p class="lead">Queue up punches, kicks and a takedown, then watch them flow as one sequence.</p><div class="go"><a class="btn" style="border-color:#fff" href="#combos">Build a combination</a></div></div>
+    <div><h2>Name the counter</h2><p class="lead">Watch the attack and pick the answer before your opponent does.</p><div class="go"><a class="btn" style="border-color:#fff" href="#quiz">Take the quiz</a></div></div></div></section>`;
+  let i = 0; const label = () => { $('#now').textContent = 'Now showing: ' + MOVES[reel[i]].n; $('#now').href = '#' + reel[i]; }; label();
+  const m = MOVES[reel[0]], v = { cv: $('#reel'), clip: m, t: calm ? still(m) : 0, az: m.cam[0], el: m.cam[1], speed: .8, play: !calm, dirty: true, get zoom() { return innerWidth > 640 ? 1.04 : 1; }, get shift() { return innerWidth > 640 ? [.22, 0] : null; } };
+  v.onloop = () => { i = (i + 1) % reel.length; v.clip = MOVES[reel[i]]; [v.az, v.el] = v.clip.cam; label(); }; views.push(v);
+}
+
+const filter = { p: '', d: '', lv: '', q: '' };
+function library(d) {
+  filter.d = d || ''; const s = style[d];
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">${s ? s.n : 'All moves'}</h1><p class="lead">${s ? s.line : 'Point at a card to play it. Open it for steps, mistakes and counters.'}</p>
+    ${s ? `<div class="about"><div><h3>What it brings to MMA</h3><p>${s.wins}</p></div><div><h3>What it has to add</h3><p>${s.needs}</p></div></div>` : ''}
+    <div class="filters"><div class="find"><input id="q" type="search" placeholder="Search, for example choke or knee" aria-label="Search moves" value="${filter.q.replace(/"/g, '&quot;')}">
+      <select id="d" aria-label="Martial art"><option value="">Every art</option>${STYLES.map(x => `<option value="${x.id}" ${x.id === d ? 'selected' : ''}>${x.n}</option>`).join('')}</select>
+      <select id="lv" aria-label="Level"><option value="">Every level</option>${[1, 2, 3].map(l => `<option value="${l}" ${filter.lv == l ? 'selected' : ''}>${LEVEL[l]}</option>`).join('')}</select></div>
+      <div class="links" role="group" aria-label="Type of move"><button class="chip" data-p="">Everything</button>${Object.entries(PHASES).map(([k, n]) => `<button class="chip" data-p="${k}">${n}</button>`).join('')}</div></div></section>
+  <section class="band"><p class="count" id="count" role="status"></p><div class="grid" id="grid"></div></section>`;
+  const show = () => {
+    $$('[data-p]').forEach(b => b.setAttribute('aria-pressed', b.dataset.p === filter.p)); const q = filter.q.trim().toLowerCase();
+    const hit = all.filter(m => (!filter.p || m.p === filter.p) && (!filter.d || m.d === filter.d) && (!filter.lv || m.lv == filter.lv) && (!q || [m.n, m.aka, m.sum, style[m.d].n, PHASES[m.p]].join(' ').toLowerCase().includes(q)));
+    $('#count').textContent = hit.length ? `${hit.length} ${hit.length === 1 ? 'move' : 'moves'}` : 'Nothing matches. Try fewer filters or another word.';
+    $('#grid').innerHTML = hit.map(m => card(m.id)).join(''); thumbs($('#grid'));
+  };
+  $('#q').oninput = e => { filter.q = e.target.value; show(); }; $('#lv').onchange = e => { filter.lv = e.target.value; show(); };
+  $('#d').onchange = e => { location.hash = e.target.value ? 'style-' + e.target.value : 'moves'; };
+  $$('[data-p]').forEach(b => b.onclick = () => { filter.p = b.dataset.p; show(); }); show();
+}
+
+function detail(m) {
+  const pos = m.p === 'position', steps = m.keys.map((k, i) => ({ k, i })).filter(x => x.k.t);
+  main.innerHTML = `<section class="band on-yellow"><div class="meta"><a href="#style-${m.d}">${style[m.d].n}</a><span>${PHASES[m.p]}</span><span>${LEVEL[m.lv]}</span>${pos ? '' : `<span>Starts in <a href="#${m.from}">${placeName(m.from)}</a></span><span>Ends in ${m.to === 'finish' ? 'a finish' : `<a href="#${m.to}">${placeName(m.to)}</a>`}</span>`}</div>
+    <h1 tabindex="-1">${m.n}</h1>${m.aka ? `<p>Also called ${m.aka}</p>` : ''}<p class="lead">${m.sum}</p>
+    <div class="play">${stageHTML('Animation of ' + m.n + '. Arrow keys step, space plays or pauses.')}<div><ol class="steps">${steps.map(({ k, i }) => `<li><button data-i="${i}"><b>${k.t}</b>${k.x}</button></li>`).join('')}</ol>
+    <div class="go"><button class="btn" id="learn" aria-pressed="${learned.has(m.id)}"></button></div></div></div></section>
+  <section class="band"><div class="two"><div><h2>What makes it work</h2><ul>${m.good.map(x => `<li>${x}</li>`).join('')}</ul></div><div><h2>Common mistakes</h2><ul>${m.bad.map(x => `<li>${x}</li>`).join('')}</ul></div></div>${m.note ? `<p class="note">${m.note}</p>` : ''}</section>
+  <section class="band blue"><div class="head"><h2>${pos ? 'What to watch for' : 'What beats it'}</h2><p>Blue’s best answers. Open one to see it from the other side.</p></div><div class="grid">${m.ctr.map(([id, why]) => card(id, why)).join('')}</div></section>
+  <section class="band"><div class="head"><h2>Where to go next</h2><p>${pos ? 'Moves that start here or flow from it.' : 'What tends to open up straight after.'}</p></div><div class="grid">${m.next.filter(id => id !== m.id).map(id => card(id)).join('')}</div></section>`;
+  const v = stage(m, i => $$('.steps button').forEach(b => +b.dataset.i === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current')));
+  $$('.steps button').forEach(b => b.onclick = () => v.go(+b.dataset.i));
+  const btn = $('#learn'), txt = () => { const on = learned.has(m.id); btn.textContent = on ? 'Learned. Undo?' : 'Mark as learned'; btn.classList.toggle('solid', !on); btn.setAttribute('aria-pressed', on); }; txt();
+  btn.onclick = () => { learned.has(m.id) ? learned.delete(m.id) : learned.add(m.id); keep(); txt(); };
+}
+
+const SPOT = { stance: [50, 8], clinch: [17, 21], overunder: [83, 21], headlock: [17, 41], guard: [50, 37], side: [83, 48], turtle: [17, 61], mount: [50, 63], half: [83, 74], back: [17, 81], finish: [50, 93] };
+let spot = 'stance';
+function positions() {
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Position map</h1><p class="lead">A fight moves between these places. Choose one to see every technique that leaves it and where it lands you.</p>
+    <div class="mapwrap"><div class="map" id="map"><svg aria-hidden="true"></svg>${Object.entries(SPOT).map(([id, [x, y]]) => id === 'finish' ? `<div class="node end" style="left:${x}%;top:${y}%"><span style="text-align:center">Finish</span></div>` : `<button class="node" data-id="${id}" style="left:${x}%;top:${y}%"><canvas data-m="${id}" aria-hidden="true"></canvas><span>${MOVES[id].n}</span></button>`).join('')}</div>
+    <div class="side"><canvas id="pv" role="img" aria-label="Selected position"></canvas><div id="info" aria-live="polite"></div></div></div></section>`;
+  const v = { cv: $('#pv'), clip: MOVES[spot], t: 0, az: 0, el: 0, speed: .8, play: !calm, dirty: true }; views.push(v);
+  const edges = all.filter(m => m.p !== 'position' && m.from !== m.to), svg = $('#map svg');
+  const draw = () => {
+    const w = svg.clientWidth, h = svg.clientHeight, P = id => [SPOT[id][0] / 100 * w, SPOT[id][1] / 100 * h], done = new Set();
+    svg.innerHTML = [...edges].sort((a, b) => (a.from === spot) - (b.from === spot)).map(m => { const [x, y] = P(m.from), [X, Y] = P(m.to), id = m.from + m.to; if (done.has(id)) return ''; done.add(id); const c = [(x + X) / 2 + (Y - y) * (Math.abs(X - x) < 9 ? (Math.abs(Y - y) > h * .4 ? .48 : .18) : .14), (y + Y) / 2 - (X - x) * .14]; return `<path class="${m.from === spot ? 'hot' : ''}" d="M${x} ${y}Q${c} ${X} ${Y}"/>`; }).join('');
+  };
+  const pick = id => {
+    spot = id; const m = MOVES[id]; v.clip = m; v.t = calm ? still(m) : 0; [v.az, v.el] = m.cam; v.dirty = true;
+    $$('.node[data-id]').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id)); draw();
+    const out = all.filter(x => x.p !== 'position' && x.from === id), who = x => x.from === 'stance' || ['clinch', 'overunder'].includes(x.from) ? '' : x.bottom ? 'From underneath' : 'From on top';
+    $('#info').innerHTML = `<h2 style="margin-top:18px"><a href="#${id}">${m.n}</a></h2><p style="margin-top:8px">${m.sum}</p>${out.some(x => x.to === id) ? `<h3 style="margin-top:20px">Without leaving</h3><div class="links" style="margin-top:8px">${out.filter(x => x.to === id).map(x => `<a class="chip" href="#${x.id}">${x.n}</a>`).join('')}</div>` : ''}<h3 style="margin-top:20px">Where it can lead</h3><ul class="exits" style="margin-top:8px">${out.some(x => x.to !== id) ? out.filter(x => x.to !== id).map(x => `<li><a href="#${x.id}"><span>${x.n}</span><small>${[who(x), 'to ' + placeName(x.to).toLowerCase()].filter(Boolean).join(', ')}</small></a></li>`).join('') : m.next.map(n => `<li><a href="#${n}"><span>${MOVES[n].n}</span><small>often follows</small></a></li>`).join('')}</ul>`;
+  };
+  $$('.node[data-id]').forEach(b => b.onclick = () => { pick(b.dataset.id); if (innerWidth <= 900) $('#pv').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); }); pick(spot); const ro = new ResizeObserver(draw); ro.observe(svg);
+}
+
+const PRESETS = [['One-two', 'jab', 'cross'], ['One-two-three', 'jab', 'cross', 'hook'], ['One-two, low kick', 'jab', 'cross', 'lowkick'], ['Cross to the liver', 'jab', 'cross', 'bodyhook'], ['Low then high', 'lowkick', 'cross', 'highkick'], ['Jab, overhand, double', 'jab', 'overhand', 'double'], ['Hook to low kick', 'cross', 'hook', 'lowkick']];
+const LINKS = ['jab', 'cross', 'hook', 'uppercut', 'overhand', 'bodyhook', 'lowkick', 'highkick', 'teep', 'sidekick'], ENDS = ['backkick', 'backfist', 'double', 'single'];
+let combo = ['jab', 'cross', 'hook', 'lowkick'];
+function chain(ids) { // join clips: skip each one's return to stance so strikes flow into each other
+  const keys = [];
+  ids.forEach((id, n) => { const ks = MOVES[id].keys, end = n === ids.length - 1; ks.slice(n ? 1 : 0, end ? undefined : -1).forEach((k, i) => { const first = !i && n; keys.push({ ...k, of: n, src: id, t: k.t && MOVES[id].n, d: first ? Math.max(k.d, 230) : k.d, h: end ? k.h : Math.min(k.h, k.hit ? 150 : 90) }); }); });
+  keys[0] = { ...keys[0], h: 500 }; return Rig.timing({ id: 'c-' + ids.join('-'), keys, cam: [22, 9], p: 'strike' });
+}
+function combos() {
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Combinations</h1><p class="lead">One strike hides the next. Add up to six moves; a takedown or spinning attack always goes last.</p>
+    <div class="queue" id="queue" role="group" aria-label="Your combination"></div><div class="play" style="margin-top:12px">${stageHTML('Animation of your combination')}
+    <div><h3>Add a move</h3><div class="links" style="margin-top:10px">${[...LINKS, ...ENDS].map(id => `<button class="chip" data-add="${id}">${MOVES[id].num ? MOVES[id].num + ' ' : ''}${MOVES[id].n}</button>`).join('')}</div>
+    <h3 style="margin-top:26px">Or load a classic</h3><div class="links" style="margin-top:10px">${PRESETS.map((p, i) => `<button class="chip" data-pre="${i}">${p[0]}</button>`).join('')}<button class="chip" id="clear">Clear</button></div><p style="margin-top:18px" id="tip" role="status"></p></div></div></section>`;
+  const v = stage(chain(combo), (i, k) => $$('#queue button').forEach((b, n) => n === k.of ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
+  const tip = t => $('#tip').textContent = t || 'Numbers are the boxing shorthand coaches call out: 1 is a jab, 2 a cross, 3 a lead hook, 6 a rear uppercut.';
+  const show = () => { $('#queue').innerHTML = combo.map((id, n) => `<button data-rm="${n}" aria-label="Remove ${MOVES[id].n}">${MOVES[id].n} ×</button>`).join('') || 'Nothing queued yet. Add a move to begin.'; v.load(combo.length ? chain(combo) : { ...MOVES.stance }); $$('[data-rm]').forEach(b => b.onclick = () => { combo.splice(+b.dataset.rm, 1); show(); tip(); }); };
+  $$('[data-add]').forEach(b => b.onclick = () => {
+    if (combo.length >= 6) return tip('Six is the limit. Remove one first: select it above the stage.');
+    if (ENDS.includes(combo[combo.length - 1])) return tip(`${MOVES[combo[combo.length - 1]].n} has to finish the combination. Remove it to add more.`);
+    combo.push(b.dataset.add); show(); tip();
+  });
+  $$('[data-pre]').forEach(b => b.onclick = () => { combo = PRESETS[+b.dataset.pre].slice(1); show(); tip(); }); $('#clear').onclick = () => { combo = []; show(); tip(); };
+  show(); tip();
+}
+
+function quiz() {
+  const mix = a => a.map(x => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+  const pool = mix(all.filter(m => m.p !== 'position')).slice(0, 10); let n = 0, score = 0, v;
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Name the counter</h1><p class="lead" id="ask"></p><div class="play">${stageHTML('The attack to answer')}<div><p id="score" style="font-weight:800"></p><div class="opts" id="opts"></div><div class="why" id="why" role="status"></div></div></div></section>`;
+  const ask = () => {
+    const m = pool[n], [right, why] = mix(m.ctr.filter(c => c[0] !== m.id))[0], bad = new Set([m.id, right, ...m.ctr.map(c => c[0]), ...m.next]);
+    // wrong answers come from a different starting place, so they cannot also be right
+    const far = mix(all.filter(x => !bad.has(x.id) && x.p !== 'position' && x.from !== m.from && x.from !== m.to)).slice(0, 3).map(x => x.id);
+    $('#ask').textContent = `Red uses the ${m.n.toLowerCase()}. Pick blue’s best answer.`; $('#score').textContent = `Question ${n + 1} of ${pool.length}. ${score} right so far.`; $('#why').innerHTML = '';
+    v ? v.load(m) : v = stage(m);
+    $('#opts').innerHTML = mix([right, ...far]).map(id => `<button data-o="${id}">${MOVES[id].n}</button>`).join('');
+    $$('[data-o]').forEach(b => b.onclick = () => {
+      const ok = b.dataset.o === right; if (ok) score++; $$('[data-o]').forEach(x => { x.disabled = true; if (x.dataset.o === right) x.classList.add('yes'); else if (x === b) x.classList.add('no'); });
+      $('#score').textContent = `Question ${n + 1} of ${pool.length}. ${score} right so far.`;
+      $('#why').innerHTML = `<p><strong>${ok ? 'Right.' : `It is the ${MOVES[right].n.toLowerCase()}.`}</strong> ${why}</p><div class="go"><button class="btn solid" id="more">${n + 1 < pool.length ? 'Next question' : 'See your score'}</button><a class="btn" href="#${right}">Study this counter</a></div>`;
+      $('#more').onclick = () => { if (++n < pool.length) return ask(); $('#ask').textContent = `You got ${score} of ${pool.length}. ${score > 7 ? 'You see it coming.' : 'Look at the “What beats it” section on any move, then try again.'}`; $('#opts').innerHTML = ''; $('#score').textContent = ''; $('#why').innerHTML = '<button class="btn solid" id="again">Play again</button>'; $('#again').onclick = route; }; $('#more').focus({ preventScroll: true });
+    });
+  };
+  ask();
+}
+
+/* ---------- routing ---------- */
+function route() {
+  const id = decodeURIComponent(location.hash.slice(1)); views = []; queue = [];
+  const page = { moves: () => { library(''); }, positions, combos, quiz }[id];
+  if (page) page(); else if (id.startsWith('style-') && style[id.slice(6)]) library(id.slice(6)); else if (Object.hasOwn(MOVES, id)) detail(MOVES[id]); else home();
+  thumbs(main); const h = $('h1', main); document.title = page || MOVES[id] || id.startsWith('style-') ? `${h.textContent} | Cornerwork MMA guide` : 'Cornerwork MMA guide';
+  const sec = page && id !== 'moves' ? id : MOVES[id] || id.startsWith('style-') || id === 'moves' ? 'moves' : ''; $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+}
+// browsers allow sound only after the visitor has clicked or pressed a key
+for (const e of ['pointerdown', 'keydown', 'click']) addEventListener(e, () => Sound.on && Sound.wake(), true);
+addEventListener('hashchange', () => { route(); scrollTo(0, 0); $('h1', main).focus({ preventScroll: true }); });
+$('#skip').onclick = e => { e.preventDefault(); main.focus(); };
+route(); requestAnimationFrame(tick);
+}
