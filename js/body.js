@@ -158,7 +158,7 @@ const Body = (() => {
     const crown = Math.max(y - g.line - .35 * Math.cos(ax * 1.1) * g.peak, ax - pathAt(g.temple, y), 2.2 - z), low = z > 3 ? 159 : z > -2 ? 158.6 - (3 - z) * .1 : 157.9 - Math.min(1.4, (-2 - z) * .35);
     let hair = Math.min(crown, y - low); const ear = ax > 7.2 ? Math.max(Math.hypot(z - 2.7, (y - 160) * .8) - 2.6, -9) - (ax > 8.3 && z > -1.5 && y > 155 && y < 165.5 ? 3 : 0) : 9; hair = Math.min(hair, ear); // clear of the ear
     let beard = Math.min(pathAt(g.cheek, ax) - y, z - 1.6 - Math.max(0, y - 157) * .25, y - 148.9 - Math.max(0, 9.4 - z) * .7); beard = Math.min(beard, ear, z - 3 + (158 - y) * .3);
-    const tash = Math.min(157.55 - y - Math.max(0, .5 - ax) * .5, y - 156.2, 3.5 - ax, z - 8), side = Math.min(3.5 - ax, ax - 2.35, 157.2 - y, y - 153, z - 8); return [hair, beard, Math.max(tash, side)];
+    const tash = Math.min(157.55 - y - Math.max(0, .5 - ax) * .5 - Math.max(0, ax - 1.5) * .5, y - 156.2, 3.5 - ax, z - 8), side = Math.min(3.5 - ax, ax - 2.35, 156.5 - y, y - 153, z - 8); return [hair, beard, Math.max(tash, side)];
   }
 
   function make(T, scene, c, env) {
@@ -212,7 +212,7 @@ const Body = (() => {
     // light that has travelled through skin: a soft red band where light turns to shade
     const GLOW = `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
-      { float nl=dot(normal,directionalLights[0].direction); reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(.2,.045,.022)*smoothstep(-.4,.08,nl)*(1.-smoothstep(.08,.55,nl))*glow; }
+      { float nl=dot(normal,directionalLights[0].direction); reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(.13,.036,.02)*smoothstep(-.4,.08,nl)*(1.-smoothstep(.08,.55,nl))*glow; }
       #endif`;
     const skinMat = new T.MeshStandardMaterial({ roughness: .5, metalness: 0, envMap: env, envMapIntensity: .5 });
     const skinDepth = build('skin', skinMat, f => DECL + f.replace('void main() {', NOISE + `
@@ -240,12 +240,13 @@ const Body = (() => {
         { vec3 e=q-vec3(34.79,122.92,-1.85),d=vec3(.7143,-.4313,.5510); float t=dot(e,d)/26.87,w=dot(e,vec3(.5168,.8561,0.));
           vec2 uv=vec2(-1.); if(ax<17.5&&q.y<150.&&q.y>95.) uv=vec2((q.z>1.?144.:432.)+q.x*8.,(152.-q.y)*8.); else if(q.x>30.&&t>0.&&t<.95) uv=vec2(704.+w*15.,t*256.);
           vec3 mk=texture2D(uInk,vec2(uv.x/1024.,1.-uv.y/512.)).rgb*step(0.,uv.x)*uTat; k=mix(k,k*.03+vec3(.006,.009,.012),mk.r*.94); k=mix(k,k*.15+vec3(.24,.012,.01),mk.b*.85*(1.-mk.r)); }
-        float lips=1.-length(vec2(q.x/2.5,(q.y-156.1)/.75)); k=mix(k,uLip*(.9+.3*noise(vec3(q.x*6.,q.y*1.5,1.))),isHead*smoothstep(-.12,.3,lips)*step(9.,q.z)*.8); rough=mix(rough,.36,isHead*smoothstep(0.,.3,lips)); k*=1.-isHead*step(9.,q.z)*.6*bell(q.y-156.12-.05*cos(q.x*2.),.1)*step(ax,2.3); k=mix(k,vec3(.035,.008,.007),isHead*step(9.,q.z)*uFace.y*smoothstep(1.,.75,length(vec2(q.x/1.75,(q.y-156.02)/(.02+.42*uFace.y))))); // a mouth that opens on a hard breath
+        float lips=1.-length(vec2(q.x/2.65,(q.y-155.62)/.98)); k=mix(k,uLip*(.9+.3*noise(vec3(q.x*6.,q.y*1.5,1.))),isHead*smoothstep(-.12,.3,lips)*step(9.,q.z)*.8); rough=mix(rough,.36,isHead*smoothstep(0.,.3,lips)); k*=1.-isHead*step(9.,q.z)*.62*bell(q.y-155.77-.05*cos(q.x*2.),.1)*step(ax,2.4); k=mix(k,vec3(.035,.008,.007),isHead*step(9.,q.z)*uFace.y*smoothstep(1.,.75,length(vec2(q.x/1.75,(q.y-155.72)/(.02+.42*uFace.y))))); // a mouth that opens on a hard breath
+        { float hole=length((vec3(ax,q.yz)-vec3(.86,158.26,13.8))/vec3(.44,.34,.6)),wing=length(vec3(ax,q.yz)-vec3(1.95,158.75,12.75)); k*=1.-isHead*(.88*smoothstep(1.35,.55,hole)+.3*bell(wing,.42)+.22*bell(ax,.5)*bell(q.y-157.35,.5)*step(13.,q.z)); glow*=1.-isHead*smoothstep(1.3,.8,hole); } // nostrils, the crease beside them and the groove above the lip
         // scalp and beard shadow under the hair strands
         float speck=.8+.25*noise(q*7.),beard=max(min(vB.y,-lips*2.),min(max(vB.z,-9.),-lips*2.)-(1.-uTash)*.25),bare=smoothstep(-.35,.45,vB.z)*step(vB.y,.2);
         float shade=smoothstep(-.35,.45,beard)*mix(1.,uTash,bare),scalp=smoothstep(-.3,.35,vB.x)*mix(1.,mix(.5,1.,smoothstep(160.,167.5,q.y+max(0.,-q.z)*.25)),1.-uCrop);
         k=mix(k,k*vec3(.8,.78,.8),isHead*.35*smoothstep(-2.2,0.,beard)*(1.-shade)*step(6.,q.z)); // shaved cheek
-        k=mix(k,mix(uSkin,uBeardC,.9)*.75,isHead*shade*.9*speck); k=mix(k,mix(uSkin,uHair,.95)*.8,isHead*scalp*.95*speck); rough=mix(rough,.72,isHead*max(scalp,shade)); glow*=1.-isHead*max(scalp,shade);
+        k=mix(k,mix(uSkin,uBeardC,.9)*.75,isHead*shade*.9*speck); k=mix(k,mix(uSkin,uHair,.95)*mix(.8,.6,uCrop),isHead*scalp*min(1.,mix(.95,1.12,uCrop)*speck)); rough=mix(rough,.72,isHead*max(scalp,shade)); glow*=1.-isHead*max(scalp,shade);
         float brow=q.y-(164.35+.4*(1.-pow((ax-3.9)/2.6,2.))); k=mix(k,mix(uSkin,uHair,.8)*.8,isHead*.75*bell(brow,.46)*smoothstep(2.6,1.9,abs(ax-3.6))*step(6.,q.z));
         // eyes: wet white, ringed iris, pupil, lashes
         float ex=ax-3.25,ey=q.y-162.42,lid=.56*(1.-pow(abs(ex-.1)/1.6,2.2)),low=.46*(1.-pow(abs(ex)/1.6,2.));lid=mix(lid,-low*.75,uFace.x);float inEye=isHead*step(5.,q.z)*step(abs(ex),1.6),open=inEye*smoothstep(-.05,.05,min(lid-ey,ey+low)),r=length(vec2(ex,ey-.05));
@@ -353,15 +354,15 @@ const Body = (() => {
           out.idx.push(at0, at0 + 1, at0 + 2, at0 + 1, at0 + 3, at0 + 2, at0 + 2, at0 + 3, at0 + 4);
         }
       };
-      const head = (ax, y) => y > 148 && ax < 12, soft = v => step01(-.3, .45, v), lipAt = (ax, y) => 1 - Math.hypot(ax / 2.4, (y - 156.1) / .72), g = c.grow, field = (ax, y, z) => growth(c, ax, y, z);
-      grow((ax, y, z) => head(ax, y) && y > 156 && field(ax, y, z)[0] > -1.6, c.crop ? 30000 : 26000, (ax, y, z, sx) => { // scalp
+      const head = (ax, y) => y > 148 && ax < 12, soft = v => step01(-.3, .45, v), lipAt = (ax, y) => 1 - Math.hypot(ax / 2.6, (y - 155.62) / .95), g = c.grow, field = (ax, y, z) => growth(c, ax, y, z);
+      grow((ax, y, z) => head(ax, y) && y > 156 && field(ax, y, z)[0] > -1.6, c.crop ? 38000 : 26000, (ax, y, z, sx) => { // scalp
         const p = soft(field(ax, y, z)[0]); if (p < .02) return null; const top = step01(165.5, 169.5, y);
-        if (c.crop) return { p, len: .3 + .42 * top, up: .5, lie: [sx * .15, -.45 + .3 * top, .55 * top], mess: .3, wide: .85 };
+        if (c.crop) return { p, len: .3 + .42 * top, up: .5, lie: [sx * .15, -.45 + .3 * top, .55 * top], mess: .3, wide: 1.15 };
         const fore = step01(-6, 3, z), long = step01(167.4, 169.8, y) * step01(7.4, 5, ax), fade = step01(158, 166.5, y + Math.max(0, -z) * .25); return { p: p * (.35 + .65 * fade), len: .16 + .4 * fade + long * (.55 + 1.35 * fore), up: .55 + .25 * long * step01(4, 9, z), lie: [.22 * long, -.4 * (1 - long), -.95 * long - .1], fall: [0, -.55 * long, -.3 * long], mess: .22 + .12 * long, wide: .85 }; });
-      grow((ax, y, z) => { if (!head(ax, y) || y > 163 || z < 1) return false; const v = field(ax, y, z); return Math.max(v[1], v[2]) > -1.4; }, 20000, (ax, y, z) => { // beard and moustache
+      grow((ax, y, z) => { if (!head(ax, y) || y > 163 || z < 1) return false; const v = field(ax, y, z); return Math.max(v[1], v[2]) > -1.4; }, 20000, (ax, y, z, sx) => { // beard and moustache
         const v = field(ax, y, z), lip = -lipAt(ax, y) * 2.5, full = soft(Math.min(v[1], lip)), tash = soft(Math.min(v[2], lip)) * g.tash, p = Math.max(full, tash); if (p < .02) return null; const thin = tash >= full, chin = step01(156, 151, y) * step01(4, 9, z), edge = step01(-.2, 1.6, v[1]);
-        return { p, beard: 1, soft: thin && g.tash < .6, len: thin ? .2 + .3 * g.tash : (.3 + .45 * edge + 1.05 * chin * edge) * c.beard, up: thin ? .3 : .42, lie: [0, -.8, .12 * chin], fall: [0, -.35, thin ? 0 : -.18], mess: .55, wide: thin ? .7 : .95 }; });
-      grow((ax, y, z) => head(ax, y) && y > 162.8 && y < 166.2 && z > 6 && ax < 7, 2600, (ax, y, z, sx) => { const v = y - (164.35 + .4 * (1 - ((ax - 3.9) / 2.6) ** 2)); return { p: Math.exp(-((v / (.44 * (1 - .4 * step01(4, 6.2, ax)))) ** 2)) * step01(2.7, 2.1, Math.abs(ax - 3.6)), len: .62, up: .16, lie: [sx * .9, ax < 2.4 ? .45 : -.1, 0], mess: .12, wide: .6 }; }, .22);
+        return { p, beard: 1, soft: thin && g.tash < .6, len: thin ? .2 + .3 * g.tash : (.3 + .45 * edge + 1.05 * chin * edge) * c.beard, up: thin ? .14 : .42, lie: [thin ? Math.min(.5, ax * .22) * sx : 0, -.8, .12 * chin], fall: [0, -.35, thin ? 0 : -.18], mess: .55, wide: thin ? .7 : .95 }; });
+      grow((ax, y, z) => head(ax, y) && y > 162.8 && y < 166.2 && z > 6 && ax < 7, 4200, (ax, y, z, sx) => { const v = y - (164.35 + .4 * (1 - ((ax - 3.9) / 2.6) ** 2)); return { p: Math.exp(-((v / (.44 * (1 - .4 * step01(4, 6.2, ax)))) ** 2)) * step01(2.7, 2.1, Math.abs(ax - 3.6)), len: .55, up: .14, lie: [sx * .9, ax < 2.4 ? .45 : -.1, 0], mess: .12, wide: .6 }; }, .22);
       grow((ax, y, z) => y > 97 && y < 146 && ax < 14 && z > 2, c.crop ? 2600 : 0, (ax, y) => ({ p: Math.max(step01(12, 3, ax) * step01(121, 128, y) * step01(144, 137, y), .7 * Math.exp(-((ax / 1.7) ** 2)) * step01(126, 120, y)), len: .95, up: .12, lie: [0, -.6, 0], fall: [0, -.2, 0], mess: 1.6, wide: .3, soft: 1 })); // chest
       const q = new T.BufferGeometry(), put = (k, a, s) => q.setAttribute(k, new T.BufferAttribute(Float32Array.from(a), s)); put('position', out.root, 3); put('dir', out.dir, 3); put('curl', out.curl, 3); put('nrm', out.nrm, 3); put('dat', out.dat, 4); put('tint', out.tint, 2); put('bi', out.bi, 4); put('bw', out.bw, 4); q.setIndex(new T.BufferAttribute(Uint32Array.from(out.idx), 1)); return q;
     })();
