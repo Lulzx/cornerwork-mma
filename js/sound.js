@@ -50,10 +50,14 @@ const Sound = (() => {
     push: t => { breath(t - .06, .11, .15, .9); blow(t, { snap: .08, skin: .22, pitch: .55, flesh: 1.3, body: 1.15, low: 44, len: 1.5, pan: .12 }); huff(t + .08, .13); },
     crack: t => { breath(t - .05, .1); blow(t, { snap: .9, skin: .5, pitch: 1.5, flesh: .55, body: .75, low: 66, len: .8, pan: .12 }); tone(t, { f: 940, to: 610, len: .028, v: .32, type: 'triangle' }); tone(t + .003, { f: 1490, to: 1180, len: .018, v: .18 }); },
     clack: t => { blow(t, { snap: .7, skin: .55, pitch: 1.2, flesh: .6, body: .8, low: 72, len: .8 }); tone(t, { f: 690, to: 470, len: .04, v: .42, type: 'triangle' }); tone(t + .004, { f: 1130, to: 820, len: .026, v: .22, type: 'triangle' }); }, // shin on shin
-    slam: t => { // hips, then back, then arms and heels, on a padded mat
-      thud(t, 1, 0); noise(t + .004, { f: 780, to: 520, q: .7, a: .003, len: .07, v: .3 }); thud(t + vary(.075, .1), .55, -.2); thud(t + vary(.15, .12), .32, .3); thud(t + vary(.23, .12), .18, -.25); slide(t + .06, .4, .07); huff(t + .09, .1); },
-    rustle: (t, d) => { slide(t, Math.min(.8, Math.max(.25, d)), .075); thud(t + Math.min(.6, d * .8), .13, side()); }, // bodies shifting on the mat
-    step: t => { const p = side(); thud(t, .17, p); noise(t + .006, { f: vary(850), to: 600, q: .7, a: .008, len: .05, v: .035, pan: p, send: .3 }); }, // bare foot on canvas
+    rustle: (t, d) => slide(t, Math.min(.8, Math.max(.25, d)), .075), // bodies shifting on the mat
+    // a part of the body meeting the mat, as hard as it comes down: v is 0 to 1
+    foot: (t, d, pan = side(), v = .4) => { thud(t, .035 + .2 * v, pan); noise(t + .004, { f: vary(850 + 500 * v), to: 600, q: .7, a: .004, len: .05, v: .03 + .16 * v * v, pan, send: .3 }); }, // the sole slaps when it falls fast
+    knee: (t, d, pan = side(), v = .4) => { thud(t, .02 + .22 * v, pan); tone(t, { f: vary(210), to: 120, len: .05, v: .02 + .1 * v, pan, send: .2 }); },
+    hand: (t, d, pan = side(), v = .4) => { thud(t, .06 + .14 * v, pan); noise(t + .002, { f: vary(1250), to: 800, q: .8, a: .002, len: .04, v: .05 + .2 * v, pan, send: .35 }); },
+    hip: (t, d, pan = 0, v = .5) => { thud(t, .12 + .5 * v, pan); slide(t + .03, .25, .03 + .03 * v); },
+    back: (t, d, pan = 0, v = .8) => { thud(t, .15 + .85 * v, pan); noise(t + .004, { f: 780, to: 520, q: .7, a: .003, len: .07, v: .1 + .24 * v, pan }); slide(t + .05, .35, .05); if (v > .6) huff(t + .08, .1); }, // the wide slap of a back, and the wind going out
+    scuff: (t, d, pan = side(), v = .5) => { noise(t, { f: 980, to: 760, q: .7, a: d * .35, len: d * .5, v: .018 + .03 * v, pan, send: .25 }); noise(t, { f: 260, to: 190, q: .7, a: d * .35, len: d * .5, v: .05 + .06 * v, dark: true, pan, send: .2 }); }, // a foot sliding along the canvas
     squeeze: t => { slide(t, .55, .06); noise(t + .12, { f: 1150, to: 800, q: 1.6, a: .14, len: .3, v: .07, send: .4 }); }, // a tightening grip and a held breath
     tap: t => { for (let i = 0; i < 3; i++) { const at = t + i * vary(.17, .05); thud(at, .3, .2); noise(at, { f: vary(1300), to: 900, q: .8, len: .035, v: .28, pan: .2 }); } },
     fence: t => { for (let i = 0; i < 16; i++) { const d = i * .028 + Math.random() * .02, f = vary(2900, .4); tone(t + d, { f, to: f * .97, len: .11, v: .05 * Math.exp(-i * .12), type: 'triangle', pan: side(), send: 1 }); } noise(t, { f: 4300, q: 1.2, len: .28, v: .07 }); tone(t, { f: 150, to: 70, len: .16, v: .45 }); }
@@ -61,21 +65,41 @@ const Sound = (() => {
   // [landing sound, swing pitch, swing volume]
   const VOICE = { jab: ['jab', 1.5, .16], cross: ['punch', 1.1, .24], hook: ['punch', .95, .24], uppercut: ['heavy', .9, .22], overhand: ['heavy', .75, .3], bodyhook: ['bodyshot', .85, .2], slip: ['punch', 1.1, .24],
     lowkick: ['slap', .7, .32], highkick: ['slap', .85, .4], teep: ['push', .6, .22], knee: ['bodyshot', .55, .2], elbow: ['crack', 1.4, .2], check: ['clack', .7, .3], sidekick: ['push', .65, .3], backkick: ['heavy', .6, .4], backfist: ['punch', .8, .38],
-    gnp: ['heavy', .9, .22], standup: ['push', .7, .18], sprawl: ['slam', .5, .2] };
+    gnp: ['heavy', .9, .22], standup: ['push', .7, .18], sprawl: ['back', .5, .2] };
+  /* Landings are read from the movement itself: a part that was coming down and stops near the mat has landed.
+     Each entry is [height below which that counts, how much of the blow it carries]. */
+  const PARTS = { lball: ['foot', .1], rball: ['foot', .1], lk: ['knee', .15], rk: ['knee', .15], lw: ['hand', .13], rw: ['hand', .13], hip: ['hip', .26], neck: ['back', .3] };
+  function landings(clip) {
+    Rig.prepare(clip); const { n, names, F, A, B } = clip.film, list = [], ms = 1000 / 60;
+    for (const X of [A, B]) for (const k in PARTS) {
+      const [fx, near] = PARTS[k], q = names.indexOf(k) * 3, at = (i, c) => X[Math.max(0, Math.min(n - 1, i)) * F + q + c], v = i => (at(i, 1) - at(i - 1, 1)) * 60, pan = i => Math.max(-.4, Math.min(.4, at(i, 0) * .35));
+      for (let i = 2; i < n - 1; i++) if (v(i) < -.3 && v(i + 1) >= -.3 && at(i + 1, 1) < near) { // the fall has just ended
+        let fast = 0, top = 0; for (let b = Math.max(1, i - 18); b <= i; b++) { if (b > i - 9) fast = Math.max(fast, -v(b)); top = Math.max(top, at(b, 1) - at(i + 1, 1)); }
+        if (top > .035) list.push([i * ms, fx, .1, pan(i), Math.min(1, fast / 3.4)]);
+      }
+      if (fx === 'foot') for (let i = 1, from = 0; i < n; i++) { // or it slid there without leaving the mat
+        const go = at(i, 1) < .1 && Math.hypot(at(i, 0) - at(i - 1, 0), at(i, 2) - at(i - 1, 2)) * 60 > .22; if (go && !from) from = i;
+        if (from && (!go || i === n - 1)) { const far = Math.hypot(at(i, 0) - at(from - 1, 0), at(i, 2) - at(from - 1, 2)), d = (i - from) / 60; if (far > .05 && d > .07) list.push([from * ms, 'scuff', Math.min(.6, d), pan(i), Math.min(1, far / .35)]); from = 0; }
+      }
+    }
+    list.sort((a, b) => a[0] - b[0]); const out = []; // two knees, or a bounce, within a twentieth of a second are heard as one
+    for (const e of list) { const same = out.find(o => o[1] === e[1] && e[0] - o[0] < (e[1] === 'scuff' ? 160 : 55)); if (same) same[4] = Math.min(1, Math.max(same[4], e[4]) + .08); else out.push(e); }
+    return out;
+  }
   function events(clip) { // [time in clip, effect, seconds, pitch, volume]
     if (clip.sfx) return clip.sfx; const list = [];
     clip.keys.forEach((k, i) => {
       if (!i) return; const m = clip.marks[i], id = k.src || clip.id, voice = VOICE[id], sub = clip.p === 'submission', d = (m.b - m.a) / 1000;
       if (k.hit && !sub) { const v = voice || ['punch', 1, .24]; if (id === 'check' && k.hit[0] === 'b') { list.push([m.a, 'swing', d, 1.1, .24], [m.b, 'punch', d]); } else list.push([m.a, 'swing', d, v[1], v[2]], [m.b, v[0], d]); }
       else if (sub && k.hit) list.push([m.a, 'squeeze', d], [m.b + 380, 'tap', d]);
-      else if (k.e === 'fall') list.push([m.a, 'swing', d, .5, .16], [m.b - 15, 'slam', d]);
-      else if (k.e === 'snap') list.push([m.a, 'swing', d, .7, .2], [m.b, 'step', d], [m.b, 'rustle', .25]);
-      else if (clip.fence !== undefined) list.push([m.a, 'fence', d], [m.b, 'step', d]);
-      else if (k.d >= 200) list.push(clip.keys[i - 1].hit || ['stance', 'clinch'].includes(clip.from) ? [m.b, 'step', d] : [m.a, 'rustle', d]);
+      else if (k.e === 'fall') list.push([m.a, 'swing', d, .5, .16]);
+      else if (k.e === 'snap') list.push([m.a, 'swing', d, .7, .2]);
+      else if (clip.fence !== undefined) list.push([m.a, 'fence', d]);
+      else if (k.d >= 200 && !clip.keys[i - 1].hit && !['stance', 'clinch'].includes(clip.from)) list.push([m.a, 'rustle', d]);
     });
-    return clip.sfx = list.filter(e => e[0] >= 0);
+    return clip.sfx = list.concat(landings(clip)).filter(e => e[0] >= 0).sort((a, b) => a[0] - b[0]);
   }
-  const fire = ([, fx, d, p, v], t, rate = 1) => fx === 'swing' ? swing(t, d / rate, p * Math.max(.55, Math.sqrt(rate)), v) : FX[fx](t, d / rate);
+  const fire = ([, fx, d, p, v], t, rate = 1) => fx === 'swing' ? swing(t, d / rate, p * Math.max(.55, Math.sqrt(rate)), v) : FX[fx](t, d / rate, p, v);
   const live = () => !!ctx && ctx.state === 'running';
   return {
     FX, events, fire, use, get on() { return on; }, get blocked() { return on && !live(); }, // blocked: wanted, but the browser is waiting for the visitor's first click or key
