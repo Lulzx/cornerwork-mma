@@ -336,10 +336,9 @@ const Rig = (() => {
       const pm = new T.PMREMGenerator(renderer), env = pm.fromScene(room, .04).texture;
       figs = { a: Body.make(T, scene, look.a, env), b: Body.make(T, scene, look.b, env) };
     } else figs = { a: makeFigure(look.a), b: makeFigure(look.b) };
-    const sp = new T.Shape(); for (let i = 0; i < 18; i++) { const r = i % 2 ? .1 : .21, a = i / 18 * Math.PI * 2; sp[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
-    star = new T.Group();
-    const s1 = new T.Mesh(new T.ShapeGeometry(sp), new T.MeshBasicMaterial({ color: tone(INK), toneMapped: false, depthTest: false, transparent: true })); s1.scale.setScalar(1.14); s1.renderOrder = 8;
-    const s2 = new T.Mesh(new T.ShapeGeometry(sp), new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, depthTest: false, transparent: true })); s2.renderOrder = 9;
+    // the mark of a blow: rays around the point of contact, open in the middle so the contact itself can be seen
+    const rays = fat => Array.from({ length: 9 }, (_, i) => { const a = i / 9 * Math.PI * 2, c = Math.cos(a), n = Math.sin(a), long = i % 2 ? .235 : .285, sp = new T.Shape(); [[.135 - fat, 0], [.185, .015 + fat], [long + fat * 2, 0], [.185, -.015 - fat]].forEach(([r, w], q) => sp[q ? 'lineTo' : 'moveTo'](c * r - n * w, n * r + c * w)); return sp; });
+    star = new T.Group(); const [s1, s2] = [[tone(INK), .008, 8], [0xffffff, 0, 9]].map(([color, fat, order]) => { const o = new T.Mesh(new T.ShapeGeometry(rays(fat)), new T.MeshBasicMaterial({ color, toneMapped: false, depthTest: false, transparent: true })); o.renderOrder = order; return o; });
     star.add(s1, s2); scene.add(star);
     fence = new T.Group(); const lm = new T.LineBasicMaterial({ color: tone(INK), transparent: true, opacity: .55 }), pts = [];
     const W = 1.15, HT = 1.55; for (let i = -14; i <= 14; i++) for (const s of [-1, 1]) { // chain-link diagonals clipped to the panel
@@ -529,7 +528,7 @@ const Rig = (() => {
       }
       move(LA, smooth(a)); move(LB, smooth(b)); yield* soften(LA, LB, clip, 'a'); yield* soften(LB, LA, clip, 'b');
     }
-    tempo(LA, clip, 'a'); tempo(LB, clip, 'b'); spare(LA); spare(LB);
+    tempo(LA, clip, 'a'); tempo(LB, clip, 'b'); spare(LA); spare(LB); land(LA, clip, 'a'); land(LB, clip, 'b');
     for (const [L, to] of [[LA, film.A], [LB, film.B]]) L.forEach((J, i) => { ankle(J, 'l'); ankle(J, 'r'); names.forEach((k, q) => to.set(J[k], i * F + q * 3)); });
     clip.film = film; clip.fix = true; clip.work = clip.poles = clip.turns = null;
   }
@@ -646,6 +645,21 @@ const Rig = (() => {
         if (q > 1) { J[s + 'ball'] = V.mad(r.end, J[s + 't'], .12); J[s + 'thigh'] = V.lerp(S, r.mid, .62); J[s + 'calf'] = V.lerp(r.mid, r.end, .4); } else J[s + 'fist'] = V.mad(r.end, V.norm(V.sub(r.end, r.mid)), .07); });
     });
   }
+  // Carry a blow the last few centimetres to the skin. `land` on a key names the limb and the distance: the body leans in with it and every bone keeps its length.
+  function land(list, clip, me) {
+    clip.keys.forEach((key, q) => {
+      if (!key.land || key.hit[0] === me) return; const [tip, ...D] = key.land, f = Math.round(clip.marks[q].b / 1000 * HZ), leg = /k|a/.test(tip[1]), ease = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+      list.forEach((J, i) => {
+        const w = i <= f ? ease((i - f + 12) / 12) : ease((f + 22 - i) / 18); if (w < .002) return;
+        const d = V.mul(D, w), M = N * 3, len = LIMBS.map(([s, a, m, e]) => [V.len(V.sub(J[s + m], J[s + a])), V.len(V.sub(J[s + e], J[s + m]))]), poles = LIMBS.map(([s, , m]) => J[s + m + 'p']);
+        const move = (v, hip, up, end) => { const fix = new Float64Array(M * 2); [hip, up, up, 0, 0, up, up, 0, 0, 0, 0].forEach((k, p) => { if (['hip', 'neck', 'head', 'le', 're', 'lw', 'rw', 'lk', 'rk', 'la', 'ra'][p] === (tip[1] === 'k' ? tip[0] + 'a' : tip)) k = end; for (let x = 0; x < 3; x++) fix[p * 3 + x] = v[x] * k; }); shift(J, fix, 0, 0); };
+        move(d, leg ? .7 : .45, leg ? .4 : 1.1, 1);
+        const at = LIMBS.findIndex(([s, , m, e]) => s + e === tip || s + m === tip), [s, a, , e] = LIMBS[at], line = V.sub(J[s + e], J[s + a]), over = V.len(line) - (len[at][0] + len[at][1]) * .998; if (over > 0) move(V.mul(V.norm(line), over), leg ? 1 : .5, leg ? .5 : 1, 0);
+        LIMBS.forEach(([s, a, m, e], n) => { const S = J[s + a], E = J[s + e], r = lift(S, ik(S, E, len[n][0], len[n][1], V.ortho(poles[n], V.norm(V.sub(E, S))), .02), n < 2 ? .05 : .06); J[s + m] = r.mid; J[s + m + 'p'] = r.pole; J[s + e] = r.end;
+          if (n > 1) { J[s + 'ball'] = V.mad(r.end, J[s + 't'], .12); J[s + 'thigh'] = V.lerp(S, r.mid, .62); J[s + 'calf'] = V.lerp(r.mid, r.end, .4); } else J[s + 'fist'] = V.mad(r.end, V.norm(V.sub(r.end, r.mid)), .07); });
+      });
+    });
+  }
   // how far each hand has come off what its pose tells it to hold, now that both bodies are where contact left them
   function regrip(s, me, J, foe, out) {
     const a = s.p[me], b = s.k[me], e = s.e; ['lh', 'rh'].forEach((h, q) => {
@@ -733,7 +747,7 @@ const Rig = (() => {
     if (s.k.hit && s.since > -40 && s.since < 320) {
       const [who, j] = s.k.hit.split('.'), J = who === 'a' ? A : B, p = J[j];
       star.visible = !view.solo; star.position.set(p[0], p[1], p[2]); star.quaternion.copy(camera.quaternion); star.rotateZ(.3);
-      star.scale.setScalar((view.clip.p === 'submission' ? .4 : 1) * (.4 + .45 * EASE.out(clamp((s.since + 40) / 200, 0, 1))));
+      star.scale.setScalar((view.clip.p === 'submission' ? .45 : 1) * (.7 + .4 * EASE.out(clamp((s.since + 40) / 200, 0, 1)))); star.children.forEach(o => { o.material.opacity = clamp((320 - s.since) / 160, 0, 1); });
     }
     renderer.setClearColor(0, 0); renderer.render(scene, camera);
     const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
