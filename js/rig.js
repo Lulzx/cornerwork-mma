@@ -698,12 +698,39 @@ const Rig = (() => {
     }
   }
   const UNIT = new Set(['up', 'pf', 'pr', 'cf', 'cr', 'hu', 'hf', 'lep', 'rep', 'lkp', 'rkp', 'lt', 'rt', 'lsole', 'rsole']), PLANTED = /^[lr](a|ball|t|sole)$/;
+  // how free each moment is for small idle movement: 1 while both hold still, 0 while anyone moves fast or a blow lands
+  function calmness(clip) {
+    const film = clip.film; if (film.calm) return film.calm; const { n, names, F } = film, C = new Float32Array(n), look = ['hip', 'neck', 'lw', 'rw', 'la', 'ra'].map(k => names.indexOf(k) * 3);
+    for (let i = 0; i < n; i++) { const p = Math.max(0, i - 3) * F, q = Math.min(n - 1, i + 3) * F, dt = (q - p) / F / HZ || 1; let v = 0; for (const X of [film.A, film.B]) for (const a of look) v = Math.max(v, Math.hypot(X[q + a] - X[p + a], X[q + a + 1] - X[p + a + 1], X[q + a + 2] - X[p + a + 2]) / dt); C[i] = 1 - clamp((v - .12) / .5, 0, 1); }
+    if (clip.p !== 'submission') clip.keys.forEach((k, q) => { if (k.hit) for (let i = Math.max(0, Math.floor((clip.marks[q].b - 200) / 1000 * HZ)), e = Math.min(n, (clip.marks[q].b + 200) / 1000 * HZ); i < e; i++) C[i] = 0; });
+    const low = C.map((_, i) => { let m = 1; for (let q = Math.max(0, i - 14); q <= Math.min(n - 1, i + 14); q++) m = Math.min(m, C[q]); return m; }); // ease in and out of it
+    return film.calm = low.map((_, i) => { let m = 0, c = 0; for (let q = Math.max(0, i - 14); q <= Math.min(n - 1, i + 14); q++) { m += low[q]; c++; } return m / c; });
+  }
+  /* A living body never stands still: weight drifts from foot to foot, the knees give a little and the guard floats.
+     The drift depends on height alone and two fighters in a clinch share it, so whatever touches stays touching. */
+  const HOLDS = ['head', 'neck', 'ls', 'rs', 'le', 're', 'lw', 'rw', 'hip', 'lk', 'rk', 'la', 'ra'];
+  function alive(A, B, clock, calm) {
+    [[A, 0], [B, 2.4]].forEach(([J, ph]) => { J.breath = .5 + .5 * Math.sin(clock * 3 + ph); }); // 0 empty, 1 full: close to 29 breaths a minute, a working pace
+    if (!calm) return;
+    let touch = 9; for (const [X, Y] of [[A, B], [B, A]]) for (const h of ['lw', 'rw']) for (const k of HOLDS) touch = Math.min(touch, V.len(V.sub(X[h], Y[k])));
+    const tied = Math.max(clamp((1.05 - Math.hypot(A.hip[0] - B.hip[0], A.hip[2] - B.hip[2])) / .25, 0, 1), clamp((.36 - touch) / .14, 0, 1)), wave = ph => [Math.sin(clock * 1.9 + ph) + .5 * Math.sin(clock * 3.1 + ph * 2), Math.cos(clock * 3.7 + ph) - 1, Math.sin(clock * 1.5 + ph * 1.3 + 1) + .5 * Math.sin(clock * 2.7 + ph)], both = wave(.6), up = J => clamp((J.neck[1] - .8) / .4, 0, 1), level = (up(A) + up(B)) / 2;
+    [[A, 0], [B, 2.4]].forEach(([J, ph]) => {
+      const own = wave(ph), tall = up(J) * (1 - tied) + level * tied, d = [.0095, .0075 * tall, .0085].map((k, c) => k * (1.75 - .75 * tall) * calm * (own[c] * (1 - tied) + both[c] * tied * .8)), at = p => { const u = clamp((p[1] - .08) / .62, 0, 1), w = u * u * (3 - 2 * u); return [p[0] + d[0] * w, p[1] + d[1] * w, p[2] + d[2] * w]; };
+      const size = (a, b) => V.len(V.sub(J[a], J[b])), L = {}; for (const s of ['l', 'r']) L[s] = [size(s + 'hip', s + 'k'), size(s + 'k', s + 'a'), size(s + 's', s + 'e'), size(s + 'e', s + 'w')];
+      const free = calm * (1 - tied) * tall;
+      for (const k in J) if (Array.isArray(J[k]) && !UNIT.has(k) && !PLANTED.test(k)) J[k] = at(J[k]);
+      for (const s of ['l', 'r']) {
+        const g = clock * 2.6 + ph + (s === 'l' ? 0 : 1.4); if (J[s + 'w'][1] > 1) J[s + 'w'] = V.add(J[s + 'w'], V.mul([Math.sin(g), Math.cos(g * 1.3), Math.sin(g * .7)], .007 * free));
+        const leg = ik(J[s + 'hip'], J[s + 'a'], L[s][0], L[s][1], J[s + 'kp'], .02), arm = ik(J[s + 's'], J[s + 'w'], L[s][2], L[s][3], J[s + 'ep'], .02);
+        leg.mid[1] = Math.max(leg.mid[1], Math.min(J[s + 'k'][1], .07)); J[s + 'k'] = leg.mid; J[s + 'kp'] = leg.pole; J[s + 'e'] = V.lerp(J[s + 'e'], arm.mid, 1 - .5 * tied); J[s + 'w'] = arm.end; // an almost straight arm would throw its elbow about if it were solved exactly
+        J[s + 'fist'] = V.mad(J[s + 'w'], V.norm(V.sub(J[s + 'w'], J[s + 'e'])), .07); J[s + 'thigh'] = V.lerp(J[s + 'hip'], J[s + 'k'], .62); J[s + 'calf'] = V.lerp(J[s + 'k'], J[s + 'a'], .4);
+      }
+    });
+  }
   function state(clip, t, clock = 0) {
     prepare(clip); const { n, names, F, A, B } = clip.film, x = clamp(t / 1000 * HZ, 0, n - 1.001), i = Math.floor(x), f = x - i;
-    // breathing, and the small constant shifting of weight that keeps a living body from standing still
-    const read = (from, ph) => { const J = {}, br = clock ? Math.sin(clock * 2.3 + ph) : 0, sx = clock ? Math.sin(clock * 1.1 + ph * 2) * .008 : 0, sz = clock ? Math.sin(clock * .83 + ph) * .009 : 0, neck = names.indexOf('neck') * 3, stand = clamp((from[i * F + neck + 1] - .7) / .4, 0, 1);
-      names.forEach((k, q) => { const a = i * F + q * 3, b = a + F, v = [0, 1, 2].map(c => from[a + c] * (1 - f) + from[b + c] * f); if (UNIT.has(k)) { J[k] = V.norm(v); return; } if (!PLANTED.test(k)) { const h = clamp(v[1] / 1.2, 0, 1) * stand; v[0] += sx * h; v[1] += br * .005 * (.4 + h); v[2] += sz * h; } J[k] = v; }); J.breath = br; return J; };
-    return { A: read(A, 0), B: read(B, 1.7), s: sample(clip, t) };
+    const read = from => { const J = {}; names.forEach((k, q) => { const a = i * F + q * 3, b = a + F, v = [0, 1, 2].map(c => from[a + c] * (1 - f) + from[b + c] * f); J[k] = UNIT.has(k) ? V.norm(v) : v; }); J.breath = 0; return J; };
+    const out = { A: read(A), B: read(B), s: sample(clip, t) }; if (clock) { const C = calmness(clip); alive(out.A, out.B, clock, C[i] * (1 - f) + C[i + 1] * f); } return out;
   }
 
   // Camera target and distance that keep every keyframe of a clip in view

@@ -125,7 +125,9 @@ const Body = (() => {
   })();
 
   /* ---------- shaders ---------- */
-  const SKIN = `attribute vec4 bi,bw;uniform vec4 uM[${D.seg.length * 3}];vec4 R0,R1,R2;
+  const SKIN = `attribute vec4 bi,bw;uniform float uBreath;
+    float swell(vec3 r){float ax=abs(r.x),f=smoothstep(-4.,7.,r.z);return uBreath*.01*((.35+.5*f)*smoothstep(119.,130.,r.y)*(1.-smoothstep(136.,146.,r.y))*(1.-smoothstep(13.,17.,ax))+.75*f*smoothstep(100.,108.,r.y)*(1.-smoothstep(114.,122.,r.y))*(1.-smoothstep(9.,14.,ax)));} // the chest and belly fill with each breath, in centimetres
+    uniform vec4 uM[${D.seg.length * 3}];vec4 R0,R1,R2;
     void bones(){R0=R1=R2=vec4(0.);for(int k=0;k<4;k++){int q=int(bi[k]+.5)*3;float w=bw[k];R0+=w*uM[q];R1+=w*uM[q+1];R2+=w*uM[q+2];}}
     vec3 at(vec3 p){return vec3(dot(R0,vec4(p,1.)),dot(R1,vec4(p,1.)),dot(R2,vec4(p,1.)));}
     vec3 turn(vec3 v){return normalize(vec3(dot(R0.xyz,v),dot(R1.xyz,v),dot(R2.xyz,v))+1e-6);}\n`;
@@ -198,11 +200,11 @@ const Body = (() => {
     fill(g).setIndex(sizeOf(S.I, 1));
 
     const col = h => ({ value: new T.Color(h).convertSRGBToLinear() }), M3 = () => ({ value: new T.Vector3() });
-    const U = { uM: { value: new Float32Array(M.length) }, uFist: { value: new T.Vector2(1, 1) }, uFace: { value: new T.Vector2(0, 0) }, uSkin: col(c.skin), uKit: col(c.kit), uDark: col(c.dark), uHair: col(c.hair), uLip: col(c.lip), uIris: col(c.iris), uBand: col(c.band), uBeardC: col(c.beardColor || c.hair), uCrop: { value: c.crop ? 1 : 0 }, uTash: { value: c.grow.tash }, uCut: { value: c.cut }, uHem: { value: c.hem }, uTat: { value: c.tattoos ? 1 : 0 }, uInk: { value: inkMap(T, c.tattoos) },
+    const U = { uM: { value: new Float32Array(M.length) }, uFist: { value: new T.Vector2(1, 1) }, uFace: { value: new T.Vector2(0, 0) }, uBreath: { value: 0 }, uSkin: col(c.skin), uKit: col(c.kit), uDark: col(c.dark), uHair: col(c.hair), uLip: col(c.lip), uIris: col(c.iris), uBand: col(c.band), uBeardC: col(c.beardColor || c.hair), uCrop: { value: c.crop ? 1 : 0 }, uTash: { value: c.grow.tash }, uCut: { value: c.cut }, uHem: { value: c.hem }, uTat: { value: c.tattoos ? 1 : 0 }, uInk: { value: inkMap(T, c.tattoos) },
       uSway: M3(), uPx: { value: .001 }, uSun: { value: new T.Vector3(-1.6, 4.2, 2.6).normalize() } };
     const HEAD = 'attribute vec3 rest,za,zb,shut,shutn;uniform vec2 uFist;varying vec3 vR,vA,vB;\n' + SKIN;
     const build = (name, m, frag) => { // lit material and matching shadow material that skin the same way
-      const vert = s => { s.vertexShader = HEAD + s.vertexShader.replace('#include <beginnormal_vertex>', 'bones();float fist=rest.x>0.?uFist.x:uFist.y;vec3 objectNormal=turn(normal+shutn*fist);').replace('#include <begin_vertex>', `bones();vR=rest*100.;vA=za;vB=zb;vec3 transformed=at(position+shut*(rest.x>0.?uFist.x:uFist.y));`); Object.assign(s.uniforms, U); };
+      const vert = s => { s.vertexShader = HEAD + s.vertexShader.replace('#include <beginnormal_vertex>', 'bones();float fist=rest.x>0.?uFist.x:uFist.y;vec3 objectNormal=turn(normal+shutn*fist);').replace('#include <begin_vertex>', `bones();vR=rest*100.;vA=za;vB=zb;vec3 transformed=at(position+normal*swell(vR)+shut*(rest.x>0.?uFist.x:uFist.y));`); Object.assign(s.uniforms, U); };
       m.onBeforeCompile = s => { vert(s); s.fragmentShader = frag(s.fragmentShader); }; m.customProgramCacheKey = () => name;
       const d = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide }); d.onBeforeCompile = s => { vert(s); }; d.customProgramCacheKey = () => name + '-depth'; return d;
     };
@@ -366,7 +368,7 @@ const Body = (() => {
     const hairMat = new T.ShaderMaterial({ uniforms: U, side: T.DoubleSide,
       vertexShader: SKIN + `attribute vec3 dir,curl,nrm;attribute vec4 dat;attribute vec2 tint;uniform vec3 uSway;uniform float uPx;varying vec3 vT,vN,vP;varying vec3 vI;
         void main(){bones();float t=dat.x,len=dat.z;vec3 d=turn(dir),n=turn(nrm),bend=vec3(dot(R0.xyz,curl),dot(R1.xyz,curl),dot(R2.xyz,curl))+uSway*step(1.4,position.y)+vec3(0.,-9.,0.)*len; // sway and gravity act more on long hair
-          vec3 w=at(position)+(d*t+bend*t*t)*len; float under=min(0.,dot(w-at(position),n)-.0008*t); w-=n*under; vec3 tan=normalize(d+2.*bend*t);
+          vec3 root=position+nrm*swell(position*100.); vec3 w=at(root)+(d*t+bend*t*t)*len; float under=min(0.,dot(w-at(root),n)-.0008*t); w-=n*under; vec3 tan=normalize(d+2.*bend*t);
           vec4 mv=viewMatrix*vec4(w,1.); vec3 vt=normalize((viewMatrix*vec4(tan,0.)).xyz); vec2 s=vec2(vt.y,-vt.x); s/=max(length(s),.05); mv.xy+=s*dat.y*max(.00022*dat.w,-mv.z*uPx*.42*min(1.,dat.w+.25))*(1.-t*.6);
           vT=vt; vN=(viewMatrix*vec4(n,0.)).xyz; vP=mv.xyz; vI=vec3(t,tint); gl_Position=projectionMatrix*mv;}`,
       fragmentShader: `uniform vec3 uHair,uBeardC,uSun,uSkin;varying vec3 vT,vN,vP;varying vec3 vI;
@@ -384,7 +386,7 @@ const Body = (() => {
     const spring = (k, d, max) => { let at = null, v = [0, 0, 0]; return { reset(p) { at = p.slice(); v = [0, 0, 0]; }, run(p, dt) { if (!at || V.len(V.sub(p, at)) > .6) this.reset(p); for (let left = dt; left > 0; left -= .006) { const h = Math.min(left, .006); v = V.add(v, V.mul(V.sub(V.mul(V.sub(p, at), k), V.mul(v, d)), h)); at = V.mad(at, v, h); } const lag = V.sub(at, p), l = V.len(lag); return l > max ? V.mul(lag, max / l) : lag; } }; };
     const looks = new WeakMap(); // hair and cloth keep their own state for every picture being drawn
     return { root, pose(J, view, height, opp) {
-      bones(J); U.uM.value.set(M); U.uFist.value.set(1 - (J.lopen || 0), 1 - (J.ropen || 0)); U.uFace.value.set(J.shut || 0, J.gasp || 0); U.uPx.value = .4617 / Math.max(1, height || 400); const own = view.key || view;
+      bones(J); U.uM.value.set(M); U.uFist.value.set(1 - (J.lopen || 0), 1 - (J.ropen || 0)); U.uFace.value.set(J.shut || 0, J.gasp || 0); U.uBreath.value = J.breath || 0; U.uPx.value = .4617 / Math.max(1, height || 400); const own = view.key || view;
       const now = performance.now(), tip = V.mad(J.head, J.hu, .12); let st = looks.get(own); if (!st) looks.set(own, st = { hair: spring(260, 15, .09), at: 0 }); const dt = (now - st.at) / 1000; st.at = now; if (dt > .15) st.hair.reset(tip);
       U.uSway.value.set(...V.mul(st.hair.run(tip, Math.min(dt, .12)), 11)); cloth.run(own, dt, J, opp);
     } };
