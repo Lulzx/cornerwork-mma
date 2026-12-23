@@ -57,6 +57,12 @@ const Rig = (() => {
   // An arm raised in front turns inwards further than one held out to the side.
   function strainArm(J, s, S, m, end, p) { const ua = V.norm(V.sub(m, S)), fa = V.norm(V.sub(end, m)), [back, out, rot, d] = armAngles(J, s, ua, fa), bent = clamp((.97 - V.dot(ua, fa)) * 4, 0, 1); return past(back, -999, 50) * 2 + past(out, -40, 999) * 2 + past(rot, -78 - 45 * Math.max(0, V.dot(ua, J.cf)), 88) * bent * clamp((d + .7) * 3, 0, 1) * 1.6 + Math.max(0, V.dot(p, J.up) - .8) * 2; }
   function strainLeg(J, s, S, m, end) { const th = V.norm(V.sub(m, S)), sh = V.norm(V.sub(end, m)), [flex, out, rot] = hipAngles(J, s, th, sh), bent = clamp((.97 - V.dot(th, sh)) * 4, 0, 1); return past(flex, -18, 128) * 2 + past(out, -20, 48) * 2 + past(rot, -36, 55) * bent * 1.8; }
+  // The strain functions start to complain early; this is how far a joint is past the very end of its measured range
+  function beyond(J, s, leg, S, m, end) {
+    const u = V.norm(V.sub(m, S)), v = V.norm(V.sub(end, m)), bent = V.dot(u, v) < .868;
+    if (leg) { const [flex, out, rot] = hipAngles(J, s, u, v); return past(flex, -29.5, 139.5) + past(out, -34.5, 59.5) + (bent ? past(rot, -47.5, 69.5) : 0); }
+    const [back, out, rot, d] = armAngles(J, s, u, v); return past(back, -999, 64.5) + past(out, -49.5, 999) + (bent && d > -.5 ? past(rot, -94.5 - 45 * Math.max(0, V.dot(u, J.cf)), 114.5) : 0);
+  }
   // the least change to where the elbow or knee points that brings the limb back into range
   function comfort(J, s, leg, S, end, l1, l2, want, last, extra) {
     const d = V.norm(V.sub(end, S)), side = V.cross(d, want); let best = want, low = 1e9;
@@ -523,7 +529,7 @@ const Rig = (() => {
       }
       move(LA, smooth(a)); move(LB, smooth(b)); yield* soften(LA, LB, clip, 'a'); yield* soften(LB, LA, clip, 'b');
     }
-    tempo(LA, clip, 'a'); tempo(LB, clip, 'b');
+    tempo(LA, clip, 'a'); tempo(LB, clip, 'b'); spare(LA); spare(LB);
     for (const [L, to] of [[LA, film.A], [LB, film.B]]) L.forEach((J, i) => { ankle(J, 'l'); ankle(J, 'r'); names.forEach((k, q) => to.set(J[k], i * F + q * 3)); });
     clip.film = film; clip.fix = true; clip.work = clip.poles = clip.turns = null;
   }
@@ -615,6 +621,17 @@ const Rig = (() => {
       for (let i = 0; i < n; i++) { let k = 0; for (let o = -6; o <= 6; o++) k = Math.max(k, (g[clamp(i + o, 0, n - 1)] || 0) * (1 - Math.abs(o) / 8)); const need = clamp((k - 7) / 9, 0, 1); if (need < .01) continue; const m = G.reduce((o, k, j) => V.mad(o, at(i + j - 5), k), [0, 0, 0]); for (let x = 0; x < 3; x++) fix[i * N * 3 + q * 3 + x] = (m[x] - X[i][x]) * need; }
     });
     return fix;
+  }
+  // Last look at each joint: where one is still past the end of its range, swing the elbow or knee the few degrees that bring it back, easing in and out
+  function spare(list) {
+    const n = list.length, K = 7;
+    LIMBS.forEach(([s, a, m, e, g], q) => {
+      const leg = q > 1, at = (J, t) => { const S = J[s + a], d = V.norm(V.sub(J[s + e], S)), p = V.ortho(J[s + m + 'p'], d), c = V.add(V.mul(p, Math.cos(t)), V.mul(V.cross(d, p), Math.sin(t))); return ik(S, J[s + e], V.len(V.sub(J[s + m], S)), V.len(V.sub(J[s + e], J[s + m])), c, .02); };
+      const need = list.map(J => { let low = beyond(J, g, leg, J[s + a], J[s + m], J[s + e]), best = 0; if (low < .001) return 0; for (let t = 2; t <= 30; t += 2) for (const z of [-t, t]) { const r = at(J, z * RAD), c = beyond(J, g, leg, J[s + a], r.mid, r.end) + t * .0004 + Math.max(0, .06 - r.mid[1]) * 20; if (c < low - .001) { low = c; best = z; } } return best; });
+      if (!need.some(Boolean)) return;
+      list.forEach((J, i) => { let t = 0; for (let o = -K; o <= K; o++) { const v = (need[i + o] || 0) * (.5 + .5 * Math.cos(Math.PI * o / (K + 1))); if (Math.abs(v) > Math.abs(t)) t = v; } if (Math.abs(t) < .1) return;
+        const r = at(J, t * RAD); J[s + m] = r.mid; J[s + m + 'p'] = r.pole; J[s + e] = r.end; if (leg) { J[s + 'thigh'] = V.lerp(J[s + a], r.mid, .62); J[s + 'calf'] = V.lerp(r.mid, r.end, .4); } else J[s + 'fist'] = V.mad(r.end, V.norm(V.sub(r.end, r.mid)), .07); });
+    });
   }
   // The fastest an elbow or knee can open or close, in degrees a frame. The moment a strike lands is kept as posed.
   function tempo(list, clip, me) {
