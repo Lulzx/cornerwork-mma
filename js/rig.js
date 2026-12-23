@@ -16,6 +16,9 @@ const Rig = (() => {
     ortho: (a, n) => V.norm(V.mad(a, n, -V.dot(a, n)))
   };
   const L = { spine: 0.49, ua: 0.29, fa: 0.27, th: 0.44, sh: 0.43 };
+  // Each man's own proportions, from the published tale of the tape: red 178 cm tall with a 178 cm reach, blue 175 cm with
+  // 188 cm, both with a 40 inch leg reach. Reach = 2 x (half the shoulders .18 + arm + fist .185).
+  const BUILD = { a: { spine: .49, ua: .272, fa: .253, th: .44, sh: .43 }, b: { spine: .475, ua: .296, fa: .279, th: .436, sh: .424 } };
   const POINTS = ['hip', 'neck', 'lh', 'rh', 'lf', 'rf'];
   const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
@@ -69,7 +72,7 @@ const Rig = (() => {
 
   // k0, k1: poses; e: blend; opp: the opponent's joints; self: own joints from the previous pass
   // e may be one blend for the whole body or {hip, neck, limb}: the hips lead and the hands and feet follow
-  function solve(k0, k1, e0, opp, self, wob) {
+  function solve(k0, k1, e0, opp, self, wob, L) {
     const E = typeof e0 === 'object' ? e0 : { hip: e0, neck: e0, limb: e0 }, e = E.limb;
     const point = (k, f) => {
       const v = k[f];
@@ -85,6 +88,9 @@ const Rig = (() => {
     if (P.neck[1] > 1) for (const f of ['lf', 'rf']) { const a = point(k0, f), b = point(k1, f), d = Math.hypot(a[0] - b[0], a[2] - b[2]); if (d > .06 && a[1] < .13 && b[1] < .13) P[f][1] += Math.min(.07, d * .22) * Math.sin(Math.PI * e); } // a step leaves the mat
     const dir = (f, def) => turnTo(k0[f] || def, k1[f] || def, f === 'pf' ? E.hip : f === 'cf' || f === 'look' ? E.neck : e);
     const J = {};
+    // an arm that comes up short is helped by the body leaning in, as a person would
+    const lean = self ? self.lean.slice() : [0, 0, 0]; if (self) { for (const [w, h] of [['lw', 'lh'], ['rw', 'rh']]) { const m = V.sub(P[h], self[w]), l = V.len(m), straight = V.len(V.sub(self[w], self[w[0] + 's'])) > (L.ua + L.fa) * .97; if (straight && l > .004) for (let x = 0; x < 3; x++) lean[x] += m[x] * Math.min(1, .16 / l) * .5; } const l = V.len(lean); if (l > .08) for (let x = 0; x < 3; x++) lean[x] *= .08 / l; }
+    J.lean = lean; P.neck = V.add(P.neck, lean); P.hip = V.mad(P.hip, [lean[0], lean[1] * .3, lean[2]], .45);
     J.hip = [P.hip[0], Math.max(0.12, P.hip[1] + wob * 0.5), P.hip[2]];
     let sp = V.sub(P.neck, P.hip), sl = V.len(sp);
     const up = V.norm(sp), len = clamp(sl, 0.36, L.spine);
@@ -262,16 +268,16 @@ const Rig = (() => {
     if (real) { const rim = new T.DirectionalLight(0xcfe0ff, .9); rim.position.set(2.6, 2.4, -3); scene.add(rim); }
     const sun = new T.DirectionalLight(real ? 0xfff0dc : 0xffffff, real ? 1.75 : .62); sun.position.set(-1.6, 4.2, 2.6); sun.castShadow = true;
     Object.assign(sun.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2, near: .5, far: 9 });
-    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0012; sun.shadow.normalBias = .02; scene.add(sun);
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0012; sun.shadow.normalBias = .035; scene.add(sun);
     mat = new T.Group(); mat.position.y = -.01; scene.add(mat);
     const disc = (r0, r1, c, y) => { const m = new T.Mesh(r0 ? new T.RingGeometry(r0, r1, 72) : new T.CircleGeometry(r1, 72), new T.MeshBasicMaterial({ color: tone(c), toneMapped: false })); m.rotation.x = -Math.PI / 2; m.position.y = y; mat.add(m); };
     disc(0, 1.75, 0xffd75e, -.012); disc(1.6, 1.68, 0xffffff, -.008);
     const sm = new T.Mesh(new T.CircleGeometry(1.75, 72), new T.ShadowMaterial({ opacity: .3, color: 0x5a2b00 })); sm.rotation.x = -Math.PI / 2; sm.receiveShadow = true; mat.add(sm);
     const look = {
-      a: { skin: 0xc08a6c, kit: 0xd42a1c, dark: 0x6d100c, hair: 0x231913, lip: 0x965a4e, iris: 0x4a2e1c, beard: 1, crop: true, ears: 1.15, stern: 1, bare: true, band: 0x15110f, hem: 62, cut: .55,
+      a: { skin: 0xc08a6c, kit: 0xd42a1c, dark: 0x6d100c, hair: 0x231913, lip: 0x965a4e, iris: 0x4a2e1c, size: { chest: .85, waist: 1.03, hips: .93, arm: 0, thigh: -.1, calf: -.02 }, beard: 1, crop: true, ears: 1.15, stern: 1, bare: true, band: 0x15110f, hem: 62, cut: .55,
         face: { squint: .2, brow: 1, noseLong: .55, noseOut: .5, noseWide: -.02, bridge: .12, lips: .22, mouth: -.02, cheekbone: .15, hollow: .3, jaw: .03, chin: .3, skull: -.01 },
         grow: { line: 168.1, peak: .4, temple: [[158, 6.9], [161, 6.5], [164, 6.1], [166.5, 5.5], [168, 4.9]], cheek: [[0, 154.7], [3.3, 154.8], [4.3, 155.2], [5.9, 156.8], [6.7, 159], [7.4, 161]], tash: .55 } },
-      b: { skin: 0xd8a78f, kit: 0x1f52c4, dark: 0x0d2560, hair: 0x49301f, beardColor: 0x663c22, lip: 0xa05e50, iris: 0x587280, beard: .85, ears: .6, stern: .4, bare: true, tattoos: true, band: 0xf2f2f2, hem: 62, cut: .8,
+      b: { skin: 0xd8a78f, kit: 0x1f52c4, dark: 0x0d2560, hair: 0x49301f, beardColor: 0x663c22, lip: 0xa05e50, iris: 0x587280, size: { chest: .92, waist: 1.02, hips: .92, arm: .05, thigh: -.11, calf: -.03 }, beard: .85, ears: .6, stern: .4, bare: true, tattoos: true, band: 0xf2f2f2, hem: 62, cut: .8,
         face: { squint: .22, brow: .9, noseLong: .35, noseOut: .42, noseWide: -.12, bridge: -.02, lips: .16, mouth: .02, cheekbone: .1, hollow: .42, jaw: -.06, chin: .35, skull: -.05 },
         grow: { line: 168.9, peak: .15, temple: [[158, 7.1], [161, 6.9], [164, 6.6], [166.5, 5.9], [168.6, 4.6]], cheek: [[0, 156.9], [2.8, 157.1], [4, 157.4], [5.4, 158.8], [6.3, 160.2], [7.4, 161.5]], tash: 1 } }
     };
@@ -326,7 +332,7 @@ const Rig = (() => {
   const slerp = (a, b, t) => { let d = a[0] * b[0] + a[1] * b[1] + a[2] * b[2] + a[3] * b[3], s = 1; if (d < 0) { d = -d; s = -1; } const th = Math.acos(Math.min(1, d)), n = Math.sin(th), u = n < 1e-3 ? 1 - t : Math.sin((1 - t) * th) / n, w = (n < 1e-3 ? t : Math.sin(t * th) / n) * s; return a.map((v, i) => v * u + b[i] * w); };
   const feetAt = k => { // both fighters' foot angles in a finished keyframe
     if (k.feet) return k.feet; let A = null, B = null;
-    for (let q = 0; q < 6; q++) { const a = solve(k.a, k.a, 1, B, A, 0), b = solve(k.b, k.b, 1, a, B, 0); A = a; B = b; }
+    for (let q = 0; q < 6; q++) { const a = solve(k.a, k.a, 1, B, A, 0, BUILD.a), b = solve(k.b, k.b, 1, a, B, 0, BUILD.b); A = a; B = b; }
     return k.feet = [A, B].map(J => ['l', 'r'].map(s => quat(J[s + 't'], J[s + 'sole'])));
   };
   function plant(J, f0, f1, e) {
@@ -339,7 +345,7 @@ const Rig = (() => {
   function posed(clip, t, clock = 0) { // the pose as authored, before contact is resolved
     const s = sample(clip, t), w = Math.sin(clock * 2.6) * .009, w2 = Math.sin(clock * 2.6 + 1.7) * .009;
     let A = null, B = null;
-    for (let q = 0; q < 5; q++) { const a = solve(s.p.a, s.k.a, s.parts, B, A, w), b = solve(s.p.b, s.k.b, s.parts, a, B, w2); A = a; B = b; }
+    for (let q = 0; q < 5; q++) { const a = solve(s.p.a, s.k.a, s.parts, B, A, w, BUILD.a), b = solve(s.p.b, s.k.b, s.parts, a, B, w2, BUILD.b); A = a; B = b; }
     const f0 = feetAt(s.p), f1 = feetAt(s.k); plant(A, f0[0], f1[0], s.e); plant(B, f0[1], f1[1], s.e);
     return { A, B, s };
   }
@@ -349,9 +355,9 @@ const Rig = (() => {
      small corrections per joint, worked out once per clip in time order so contact stays steady from frame to frame. */
   const PTS = ['hip', 'neck', 'head', 'le', 're', 'lw', 'rw', 'lk', 'rk', 'la', 'ra'], N = PTS.length, HZ = 60;
   // a capsule end is a moving point plus a fixed offset: [point index, joint name]
-  const CAPS = [['hip', 'neck', 0, 1, .115], ['ls', 'rs', 1, 1, .08], ['lhip', 'rhip', 0, 0, .11], ['neck', 'head', 1, 2, .06], ['head', 'head', 2, 2, .1],
-    ['ls', 'le', 1, 3, .05], ['rs', 're', 1, 4, .05], ['le', 'lw', 3, 5, .042], ['re', 'rw', 4, 6, .042], ['lw', 'lfist', 5, 5, .042], ['rw', 'rfist', 6, 6, .042],
-    ['lhip', 'lk', 0, 7, .075], ['rhip', 'rk', 0, 8, .075], ['lk', 'la', 7, 9, .05], ['rk', 'ra', 8, 10, .05], ['la', 'lball', 9, 9, .035], ['ra', 'rball', 10, 10, .035]];
+  const CAPS = [['hip', 'neck', 0, 1, .115], ['ls', 'rs', 1, 1, .08], ['lhip', 'rhip', 0, 0, .122], ['neck', 'head', 1, 2, .06], ['head', 'head', 2, 2, .1],
+    ['ls', 'le', 1, 3, .05], ['rs', 're', 1, 4, .05], ['le', 'lw', 3, 5, .042], ['re', 'rw', 4, 6, .042], ['lw', 'lfist', 5, 5, .05], ['rw', 'rfist', 6, 6, .05],
+    ['lhip', 'lk', 0, 7, .09], ['rhip', 'rk', 0, 8, .09], ['lk', 'la', 7, 9, .055], ['rk', 'ra', 8, 10, .055], ['la', 'lball', 9, 9, .035], ['ra', 'rball', 10, 10, .035]];
   const BONES = [[0, 1], [1, 2], [3, 5], [4, 6], [7, 9], [8, 10]], ROOTED = [['ls', 1, 3], ['rs', 1, 4], ['lhip', 0, 7], ['rhip', 0, 8]];
   const FOLDS = [[1, 5, FOLD.arm, 0], [1, 6, FOLD.arm, 1], [0, 9, FOLD.leg, 2], [0, 10, FOLD.leg, 3]];
   const GIVE = [.3, .3, .5, 1, 1, 1, 1, .9, .9, 1, 1], SOFT = .012;
@@ -385,6 +391,8 @@ const Rig = (() => {
       }
     }
   }
+  const OWN = [[7, 11], [7, 12], [7, 2], [7, 0], [8, 11], [8, 12], [8, 2], [8, 0], [9, 11], [9, 12], [9, 2], [9, 0], [10, 11], [10, 12], [10, 2], [10, 0], [13, 12], [14, 11], [13, 14]];
+  function own(F, fn) { for (const [i, j] of OWN) { const c = CAPS[i], d = CAPS[j], p = F.p, x = F.ends, e = i * 6, g = j * 6, at = (q, o) => [p[q * 3] + x[o], p[q * 3 + 1] + x[o + 1], p[q * 3 + 2] + x[o + 2]], a = at(c[2], e), b = at(c[3], e + 3), m = at(d[2], g), n = at(d[3], g + 3), R = c[4] + d[4] - .012; closest(...a, ...b, ...m, ...n); if (clo[5] < R) fn(i, j, R - clo[5]); } }
   function overlap(S) { let worst = 0, sum = 0, who = ''; contacts(body(S.A), body(S.B), (i, j, d) => { sum += d; if (d > worst) { worst = d; who = CAPS[i][0] + '-' + CAPS[i][1] + ' x ' + CAPS[j][0] + '-' + CAPS[j][1]; } }); return { worst, sum, who }; }
   function separate(A, B) {
     const push = (F, i, x, y, z) => { F.p[i * 3] += x; F.p[i * 3 + 1] += y; F.p[i * 3 + 2] += z; };
@@ -398,6 +406,7 @@ const Rig = (() => {
         const k = .8 / (ease(A, i, s) + ease(B, j, t)); shove(A, i, s, x, y, z, d, k); shove(B, j, t, x, y, z, -d, k);
       });
       for (const F of [A, B]) {
+        own(F, (i, j, d) => { any = true; const s = clo[0], t = clo[1], l = clo[5] || 1, x = clo[2] / l, y = clo[3] / l, z = clo[4] / l, k = .7 / (ease(F, i, s) + ease(F, j, t)); shove(F, i, s, x, y, z, d, k); shove(F, j, t, x, y, z, -d, k); });
         for (let r = 0; r < 2; r++) { BONES.forEach(([i, j], q) => rod(F, i, j, F.bl[q])); ROOTED.forEach(([, i, j], q) => rod(F, i, j, F.len[q], q)); }
         FOLDS.forEach(([i, j, L, off]) => { const p = F.p, o = off * 3, x = p[j * 3] - p[i * 3] - F.root[o], y = p[j * 3 + 1] - p[i * 3 + 1] - F.root[o + 1], z = p[j * 3 + 2] - p[i * 3 + 2] - F.root[o + 2]; if (x * x + y * y + z * z < L * L) rod(F, i, j, L, off); });
         for (let i = 0; i < N; i++) { const m = i === 0 ? .12 : i === 1 ? .13 : i === 2 ? .11 : i < 9 ? .05 : .075; if (F.p[i * 3 + 1] < m) F.p[i * 3 + 1] = m; }
@@ -520,7 +529,7 @@ const Rig = (() => {
     const w = cv.width, h = cv.height; if (!w || !h) return true;
     const cur = renderer.getSize(new T.Vector2()); if (cur.x !== w || cur.y !== h) renderer.setSize(w, h, false);
     const { A, B, s } = (view.clip.fix ? state : posed)(view.clip, view.t, view.clock || 0);
-    figs.a.pose(A, view, h); figs.b.pose(B, view, h);
+    figs.a.pose(A, view, h, view.solo ? null : B); figs.b.pose(B, view, h, A);
     figs.b.root.visible = !view.solo; mat.visible = view.floor !== false;
     fence.visible = view.clip.fence !== undefined; if (fence.visible) fence.position.set(view.clip.fence, 0, 0);
     const az = view.az * Math.PI / 180, el = view.el * Math.PI / 180, asp = w / h;

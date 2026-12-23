@@ -32,6 +32,14 @@ const Sound = (() => {
   function swing(t, d, p, v) { // air rushing past, rising to the moment of contact, with the shorts flapping under the slower ones
     const L = Math.max(.1, d); noise(t + L * .1, { f: 240 * p, to: 1250 * p, q: 1.3, a: L * .82, len: L * .22, v: v * .9, send: .4 }); noise(t + L * .3, { f: 700 * p, to: 2600 * p, q: 1.8, a: L * .62, len: L * .18, v: v * .4, send: .4 });
     if (p < .95) for (let i = 0; i < 4; i++) noise(t + L * (.25 + i * .19), { f: vary(1500, .2), q: .8, a: .012, len: .04, v: v * .3, send: .3 }); }
+  // weight landing on a padded mat: a short cushioned knock with a few low, quickly damped resonances and no ringing pitch
+  function thud(t, v, pan = 0) {
+    noise(t, { f: 420, to: 160, q: .5, type: 'lowpass', a: .004, len: .09, v: 1.1 * v, dark: true, pan, send: .35 });
+    for (const [f, g, l] of [[78, 1.5, .13], [122, 1.1, .1], [188, .6, .07]]) noise(t + .002, { f: vary(f, .06), q: 3.2, a: .005, len: l, v: g * v, dark: true, pan, send: .25 });
+    tone(t, { f: vary(92), to: 66, a: .004, len: .085, v: .4 * v, pan, send: .2 }); noise(t + .001, { f: vary(560), to: 380, q: .8, a: .002, len: .04, v: .2 * v, pan, send: .3 });
+  }
+  function slide(t, L, v) { // skin and cloth dragging over canvas: one smooth swell, not a crackle
+    noise(t, { f: 700, to: 980, q: .55, a: L * .45, len: L * .5, v, send: .3 }); noise(t + L * .15, { f: 1900, to: 1400, q: .7, a: L * .4, len: L * .4, v: v * .3, send: .3 }); noise(t, { f: 210, to: 170, q: .7, a: L * .4, len: L * .5, v: v * 1.6, dark: true, send: .2 }); }
   const side = () => (Math.random() - .5) * .5;
   const FX = {
     jab: t => { breath(t - .05, .07, .08, 1.15); blow(t, { snap: .4, skin: .62, pitch: 1.25, flesh: .4, body: .42, low: 78, len: .75, pan: .15 }); },
@@ -42,13 +50,12 @@ const Sound = (() => {
     push: t => { breath(t - .06, .11, .15, .9); blow(t, { snap: .08, skin: .22, pitch: .55, flesh: 1.3, body: 1.15, low: 44, len: 1.5, pan: .12 }); huff(t + .08, .13); },
     crack: t => { breath(t - .05, .1); blow(t, { snap: .9, skin: .5, pitch: 1.5, flesh: .55, body: .75, low: 66, len: .8, pan: .12 }); tone(t, { f: 940, to: 610, len: .028, v: .32, type: 'triangle' }); tone(t + .003, { f: 1490, to: 1180, len: .018, v: .18 }); },
     clack: t => { blow(t, { snap: .7, skin: .55, pitch: 1.2, flesh: .6, body: .8, low: 72, len: .8 }); tone(t, { f: 690, to: 470, len: .04, v: .42, type: 'triangle' }); tone(t + .004, { f: 1130, to: 820, len: .026, v: .22, type: 'triangle' }); }, // shin on shin
-    slam: t => { // hips, then back, then arms and heels
-      tone(t, { f: 118, to: 36, len: .5, v: 1.25, drop: .25, send: .8 }); noise(t, { f: 700, to: 150, q: .5, type: 'lowpass', len: .26, v: 1.7, dark: true }); noise(t + .002, { f: 1500, to: 800, q: .7, len: .06, v: .55 }); noise(t + .012, { f: 260, to: 90, q: 1.2, len: .4, v: .7, dark: true });
-      for (const [d, v, p] of [[.065, .55, -.3], [.12, .38, .35], [.19, .24, -.2]]) blow(t + vary(d, .15), { snap: .1 * v, skin: .75 * v, pitch: .8, flesh: v, body: v * .7, low: 64, len: .8, pan: p }); huff(t + .1, .15); },
-    rustle: (t, d) => { const L = Math.min(.6, Math.max(.14, d)), n = Math.round(L * 14); for (let i = 0; i < n; i++) noise(t + L * (i + Math.random() * .8) / n, { f: vary(2300, .35), to: vary(1700, .3), q: .8, a: .018, len: .05, v: .07 * Math.sin(Math.PI * (i + .5) / n) + .015, pan: side(), send: .4 }); noise(t, { f: 380, to: 260, q: .8, a: L * .4, len: L * .4, v: .16, dark: true, send: .3 }); },
-    step: t => { const p = side(); noise(t, { f: vary(330), to: 150, q: .8, type: 'lowpass', len: .07, v: .55, dark: true, pan: p }); tone(t, { f: vary(125), to: 62, len: .07, v: .22, pan: p }); noise(t + .004, { f: vary(2400, .2), q: 1, len: .02, v: .07, pan: p }); if (Math.random() < .25) noise(t + .02, { f: vary(1300, .2), to: 1900, q: 9, a: .015, len: .05, v: .07, pan: p }); }, // bare foot on canvas, with the odd squeak
-    squeeze: t => { for (let i = 0; i < 7; i++) noise(t + i * .07, { f: vary(420 + i * 45, .1), to: 380 + i * 60, q: 6, a: .025, len: .06, v: .42 + i * .05, pan: side() }); noise(t, { f: 900, to: 620, q: 2.5, a: .2, len: .35, v: .3, send: .5 }); },
-    tap: t => { for (let i = 0; i < 3; i++) blow(t + i * vary(.165, .05), { snap: .2, skin: .55, pitch: .95, flesh: .5, body: .35, low: 82, len: .7, pan: .25 }); },
+    slam: t => { // hips, then back, then arms and heels, on a padded mat
+      thud(t, 1, 0); noise(t + .004, { f: 780, to: 520, q: .7, a: .003, len: .07, v: .3 }); thud(t + vary(.075, .1), .55, -.2); thud(t + vary(.15, .12), .32, .3); thud(t + vary(.23, .12), .18, -.25); slide(t + .06, .4, .07); huff(t + .09, .1); },
+    rustle: (t, d) => { slide(t, Math.min(.8, Math.max(.25, d)), .075); thud(t + Math.min(.6, d * .8), .13, side()); }, // bodies shifting on the mat
+    step: t => { const p = side(); thud(t, .17, p); noise(t + .006, { f: vary(850), to: 600, q: .7, a: .008, len: .05, v: .035, pan: p, send: .3 }); }, // bare foot on canvas
+    squeeze: t => { slide(t, .55, .06); noise(t + .12, { f: 1150, to: 800, q: 1.6, a: .14, len: .3, v: .07, send: .4 }); }, // a tightening grip and a held breath
+    tap: t => { for (let i = 0; i < 3; i++) { const at = t + i * vary(.17, .05); thud(at, .3, .2); noise(at, { f: vary(1300), to: 900, q: .8, len: .035, v: .28, pan: .2 }); } },
     fence: t => { for (let i = 0; i < 16; i++) { const d = i * .028 + Math.random() * .02, f = vary(2900, .4); tone(t + d, { f, to: f * .97, len: .11, v: .05 * Math.exp(-i * .12), type: 'triangle', pan: side(), send: 1 }); } noise(t, { f: 4300, q: 1.2, len: .28, v: .07 }); tone(t, { f: 150, to: 70, len: .16, v: .45 }); }
   };
   // [landing sound, swing pitch, swing volume]
