@@ -157,6 +157,26 @@ const Body = (() => {
 
   function make(T, scene, c, env) {
     const S = fine(), count = S.P.length / 3, flat = S.P, base = flat.slice(), sizeOf = (x, k) => new T.BufferAttribute(x, k);
+    /* Arms and legs are brought to a girth measured every tenth of the way along the bone, so a limb narrows and swells smoothly
+       through its joints. Each slice is scaled about its own middle. was: the mesh as supplied; now: the girth wanted, in cm. */
+    const LIMBS = [
+      { a: [8.205, 90.558, .533], b: [13.211, 48.952, -1.89], was: [64, 70, 66, 65, 65, 64, 64, 58, 41, 37, 35], now: [64, 69, 66, 64, 62, 60, 57, 52.5, 47, 43, 40.5], add: c.size.thigh, peak: .35 },
+      { a: [13.211, 48.952, -1.89], b: [18, 7.389, -6.188], was: [35, 34, 35, 36, 35, 31, 28, 24, 22, 23, 28], now: [40.5, 38.8, 39.4, 39.8, 38, 34.6, 30.6, 27, 24.4, 24, 28.5], add: c.size.calf, peak: .3 },
+      { a: [17.59, 141.94, -3.22], b: [34.79, 122.92, -1.85], was: [49, 50, 49, 49, 46, 36, 31, 29, 27, 26, 27], now: [50, 51.3, 50.5, 50, 46.5, 40, 37, 34.4, 31.6, 29.6, 29.4], add: c.size.arm, peak: .55 },
+      { a: [34.79, 122.92, -1.85], b: [53.99, 111.33, 13.19], was: [28, 27, 27, 27, 26, 24, 21, 19, 22, 21, 23], now: [30.2, 30.4, 31, 30.4, 28.6, 26, 22.8, 20.2, 22, 21, 23], add: c.size.arm * .6, peak: .25 }];
+    const read = (T, t) => { const q = clamp01(t) * 10, i = Math.min(9, Math.floor(q)), f = q - i, p0 = T[Math.max(0, i - 1)], p1 = T[i], p2 = T[i + 1], p3 = T[Math.min(10, i + 2)]; return p1 + .5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0))); };
+    const limbOf = (y, ax) => y < 92 && y > 6 && ax < 27 ? (y < 48.95 ? 1 : 0) : y > 104 && ax > 14 && ax < 56 ? (ax > 34.8 ? 3 : 2) : -1;
+    for (const L of LIMBS) { L.d = V.sub(L.b, L.a); L.n = V.norm(L.d); L.u = V.norm(V.cross(L.n, [0, 0, 1])); L.v = V.cross(L.n, L.u); L.box = Array.from({ length: 11 }, () => [99, -99, 99, -99]); }
+    for (let i = 0; i < count; i++) { const x = Math.abs(flat[i * 3]) * 100, y = flat[i * 3 + 1] * 100, q = limbOf(y, x); if (q < 0) continue; const L = LIMBS[q], r = V.sub([x, y, flat[i * 3 + 2] * 100], L.a), t = V.dot(r, L.d) / V.dot(L.d, L.d), m = Math.round(t * 10); if (m < 0 || m > 10) continue; const e = L.box[m], u = V.dot(r, L.u), v = V.dot(r, L.v); e[0] = Math.min(e[0], u); e[1] = Math.max(e[1], u); e[2] = Math.min(e[2], v); e[3] = Math.max(e[3], v); }
+    for (const L of LIMBS) { const mid = L.box.map(e => e[0] > e[1] ? [0, 0] : [(e[0] + e[1]) / 2, (e[2] + e[3]) / 2]); L.mu = mid.map((m, i) => (m[0] * 2 + mid[Math.max(0, i - 1)][0] + mid[Math.min(10, i + 1)][0]) / 4); L.mv = mid.map((m, i) => (m[1] * 2 + mid[Math.max(0, i - 1)][1] + mid[Math.min(10, i + 1)][1]) / 4); }
+    [[0, 1], [2, 3]].forEach(([p, q]) => { for (const k of ['mu', 'mv']) LIMBS[p][k][10] = LIMBS[q][k][0] = (LIMBS[p][k][10] + LIMBS[q][k][0]) / 2; });
+    const shapeLimb = (base, a, x, y, z, ax) => {
+      const q = limbOf(y, ax); if (q < 0) return; const L = LIMBS[q], r = V.sub([ax, y, z], L.a), t = clamp01(V.dot(r, L.d) / V.dot(L.d, L.d));
+      const fade = q === 0 ? clamp01((92 - y) / 8) : q === 1 ? 1 : clamp01((ax - 14) / 5) * clamp01((56 - ax) / 6), k = (read(L.now, t) / read(L.was, t) * (1 + L.add * gap(t - L.peak, .28)) - 1) * fade;
+      const mu = read(L.mu, t), mv = read(L.mv, t), u = V.dot(r, L.u) - mu, v = V.dot(r, L.v) - mv, m = V.add(V.mul(L.u, u * k), V.mul(L.v, v * k));
+      if (q < 2) { const f = clamp01((z + .5) / 4), g = gap(ax - 13, 2.6); m[2] += f * (.55 * g * Math.exp(-(((y - 50.2) / 2.7) ** 2)) + .3 * g * Math.exp(-(((y - 43.4) / 1.7) ** 2)) + .45 * gap(ax - 9.8, 2.4) * Math.exp(-(((y - 56.5) / 3.4) ** 2))); } // kneecap, the bump below it, and the teardrop of the thigh
+      base[a] += Math.sign(x) * m[0] * .01; base[a + 1] += m[1] * .01; base[a + 2] += m[2] * .01;
+    };
     for (let i = 0; i < count; i++) {
       const a = i * 3, x = flat[a] * 100, y = flat[a + 1] * 100, z = flat[a + 2] * 100, ax = Math.abs(x), bell = (m, w) => Math.exp(-(((y - m) / w) ** 2));
       if (y > 84 && y < 147 && ax < 18.5) { // fighting shape: narrow waist, flat stomach, wide back and chest
@@ -164,14 +184,7 @@ const Body = (() => {
         base[a] *= 1 - .1 * w + .05 * ch; base[a + 2] *= z > 0 ? 1 - .3 * w : 1 - .08 * w; if (z > 0) base[a + 2] += ch * .008 * clamp01((14 - ax) / 5) * clamp01(ax / 2);
       }
       { const z0 = c.size, k = 1 + ((z0.chest - 1) * bell(130, 12) + (z0.waist - 1) * bell(107, 8)) * clamp01((22 - ax) / 6) * clamp01((147 - y) / 4) * (y > 80 ? 1 : 0), h = 1 + (z0.hips - 1) * bell(90, 10) * clamp01((24 - ax) / 3); base[a] *= k * (1 + (h - 1) * clamp01((y - 78) / 8)); base[a + 2] = -.005 + (base[a + 2] + .005) * k * h; } // chest, waist and hips to size
-      const arm = clamp01((ax - 14) / 5) * clamp01((56 - ax) / 6); // thicker shoulders, upper arms and forearms, measured from the bone
-      if (arm && y > 104) { const lower = ax > 34.8, a0 = lower ? [34.79, 122.92, -1.85] : [17.59, 141.94, -3.22], b0 = lower ? [53.99, 111.33, 13.19] : [34.79, 122.92, -1.85], d = V.sub(b0, a0), t = Math.max(0, Math.min(1, V.dot(V.sub([ax, y, z], a0), d) / V.dot(d, d))), c0 = V.mad(a0, d, t), g0 = arm * (lower ? .2 * Math.exp(-(((t - .25) / .3) ** 2)) : .05 + c.size.arm + .1 * Math.exp(-(((t - .3) / .35) ** 2)));
-        base[a] += Math.sign(x) * (ax - c0[0]) * g0 * .01; base[a + 1] += (y - c0[1]) * g0 * .01; base[a + 2] += (z - c0[2]) * g0 * .01; }
-      if (y < 92 && y > 6 && ax < 27) { // strong legs: full thighs, a proper calf high on the back of the shin, solid ankles
-        const low = y < 48.95, a0 = low ? [13.211, 48.952, -1.89] : [8.205, 90.558, .533], b0 = low ? [18, 7.389, -6.188] : [13.211, 48.952, -1.89], d = V.sub(b0, a0), t = Math.max(0, Math.min(1, V.dot(V.sub([ax, y, z], a0), d) / V.dot(d, d))), c0 = V.mad(a0, d, t), ox = ax - c0[0], oz = z - c0[2], back = clamp01(.5 - oz / 9), front = 1 - back, inner = clamp01(-ox / 5);
-        const k = low ? .13 + c.size.calf + .34 * gap(t - .27, .2) * (.35 + .65 * back) + .05 * gap(t - .5, .25) - .07 * clamp01((t - .82) / .18) : (.1 + c.size.thigh + .15 * gap(t - .42, .3) + .07 * gap(t - .82, .13) * front) * (1 - .55 * inner * clamp01((.5 - t) / .5)) * clamp01((92 - y) / 7) + .03 * clamp01((t - .8) / .2);
-        base[a] += Math.sign(x) * ox * k * .01; base[a + 2] += (oz * k - (low ? 1.1 * gap(t - .25, .17) * back : 0)) * .01;
-      }
+      shapeLimb(base, a, x, y, z, ax);
       if (y < 148 || ax > 12) continue;
       sculpt(c, base, a, x, y, z, ax);
     }
@@ -198,7 +211,7 @@ const Body = (() => {
     const skinMat = new T.MeshStandardMaterial({ roughness: .5, metalness: 0, envMap: env, envMapIntensity: .5 });
     const skinDepth = build('skin', skinMat, f => DECL + f.replace('void main() {', NOISE + `
       float form(vec3 q){ // muscle relief, in centimetres
-        float ax=abs(q.x),h=0.; if(q.y<94.||q.y>151.||ax>19.) { if(ax>19.){float v=abs(noise(q*vec3(.32,.5,.32))-.5); h+=.035*smoothstep(.09,0.,v)*smoothstep(33.,38.,ax)*smoothstep(52.,46.,ax);} return h; }
+        float ax=abs(q.x),h=0.; if(q.y<62.&&ax<27.){ float e=length(vec2((ax-13.2)*1.05,q.y-50.3)); h+=smoothstep(0.,2.5,q.z)*(.22*smoothstep(3.3,2.2,e)-.16*bell(e-3.7,.8)+.12*bell(ax-13.6,.9)*bell(q.y-45.,2.2)); h-=smoothstep(-3.,-6.,q.z)*.16*bell(ax-14.6-(49.-q.y)*.09,.8)*bell(q.y-36.,6.); return h; } if(q.y<94.||q.y>151.||ax>19.) { if(ax>19.){float v=abs(noise(q*vec3(.32,.5,.32))-.5); h+=.035*smoothstep(.09,0.,v)*smoothstep(33.,38.,ax)*smoothstep(52.,46.,ax);} return h; }
         if(q.z>0.){
           float low=125.4+.045*(ax-7.)*(ax-7.); h+=1.05*smoothstep(-1.1,1.6,q.y-low)*(1.-smoothstep(134.,145.,q.y))*smoothstep(.1,2.4,ax)*(1.-smoothstep(14.,18.,ax));
           float belly=smoothstep(97.,101.,q.y)*(1.-smoothstep(122.,126.,q.y)), side=smoothstep(8.2,6.4,ax+.06*(118.-q.y)); h+=belly*(.5*side-.42*bell(ax,.9));

@@ -72,7 +72,7 @@ const Rig = (() => {
 
   // k0, k1: poses; e: blend; opp: the opponent's joints; self: own joints from the previous pass
   // e may be one blend for the whole body or {hip, neck, limb}: the hips lead and the hands and feet follow
-  function solve(k0, k1, e0, opp, self, wob, L) {
+  function solve(k0, k1, e0, opp, self, wob, L, turn) {
     const E = typeof e0 === 'object' ? e0 : { hip: e0, neck: e0, limb: e0 }, e = E.limb;
     const point = (k, f) => {
       const v = k[f];
@@ -88,6 +88,17 @@ const Rig = (() => {
     if (P.neck[1] > 1) for (const f of ['lf', 'rf']) { const a = point(k0, f), b = point(k1, f), d = Math.hypot(a[0] - b[0], a[2] - b[2]); if (d > .06 && a[1] < .13 && b[1] < .13) P[f][1] += Math.min(.07, d * .22) * Math.sin(Math.PI * e); } // a step leaves the mat
     const dir = (f, def) => turnTo(k0[f] || def, k1[f] || def, f === 'pf' ? E.hip : f === 'cf' || f === 'look' ? E.neck : e);
     const J = {};
+    // free hands go round with a turning body; moved straight from pose to pose they would pass through the chest
+    if (e > 0 && e < 1 && k0 !== k1) {
+      const f0 = V.norm(k0.cf || k0.pf || [1, 0, 0]), f1 = V.norm(k1.cf || k1.pf || [1, 0, 0]), n0 = point(k0, 'neck'), n1 = point(k1, 'neck'), w = clamp((Math.acos(clamp(V.dot(f0, f1), -1, 1)) / RAD - 25) / 30, 0, 1) * clamp((Math.min(n0[1], n1[1]) - .75) / .15, 0, 1);
+      if (w > 0) for (const h of ['lh', 'rh']) {
+        if (grips(k0, h) || grips(k1, h) || Math.min(k0[h][1], k1[h][1]) < .25) continue;
+        const local = (k, n, f) => { const u = V.norm(V.sub(n, point(k, 'hip'))), c = V.ortho(f, u), q = V.cross(c, u), v = V.sub(k[h], n); return [V.dot(v, c), V.dot(v, u), V.dot(v, q)]; };
+        const l = V.lerp(local(k0, n0, f0), local(k1, n1, f1), e), u = V.norm(V.sub(P.neck, P.hip)), c = V.ortho(turn ? turn.cf : dir('cf', f0), u), q = V.cross(c, u), round = V.add(P.neck, V.add(V.add(V.mul(c, l[0]), V.mul(u, l[1])), V.mul(q, l[2])));
+        const half = V.sub(V.lerp(k0[h], k1[h], .5), V.lerp(n0, n1, .5)), cut = clamp((.2 - V.dot(half, turnTo(f0, f1, .5))) / .1, 0, 1); // only where the straight way cuts through
+        P[h] = V.lerp(P[h], round, w * cut * clamp(Math.min(e, 1 - e) / .12, 0, 1));
+      }
+    }
     // an arm that comes up short is helped by the body leaning in, as a person would
     const lean = self ? self.lean.slice() : [0, 0, 0]; if (self) { for (const [w, h] of [['lw', 'lh'], ['rw', 'rh']]) { const m = V.sub(P[h], self[w]), l = V.len(m), straight = V.len(V.sub(self[w], self[w[0] + 's'])) > (L.ua + L.fa) * .97; if (straight && l > .004) for (let x = 0; x < 3; x++) lean[x] += m[x] * Math.min(1, .16 / l) * .5; } const l = V.len(lean); if (l > .08) for (let x = 0; x < 3; x++) lean[x] *= .08 / l; }
     J.lean = lean; P.neck = V.add(P.neck, lean); P.hip = V.mad(P.hip, [lean[0], lean[1] * .3, lean[2]], .45);
@@ -96,12 +107,12 @@ const Rig = (() => {
     const up = V.norm(sp), len = clamp(sl, 0.36, L.spine);
     J.neck = V.mad(J.hip, up, len);
     J.neck[1] = Math.max(0.13, J.neck[1] + wob * 0.5);
-    const pf = V.ortho(dir('pf', [1, 0, 0]), up), pr = V.cross(pf, up);
-    const cf = V.ortho(dir('cf', pf), up), cr = V.cross(cf, up);
+    const pf = V.ortho(turn ? turn.pf : dir('pf', [1, 0, 0]), up), pr = V.cross(pf, up);
+    const cf = V.ortho(turn ? turn.cf : dir('cf', pf), up), cr = V.cross(cf, up);
     Object.assign(J, { up, pf, pr, cf, cr });
     let look = dir('look', cf); { const h = V.dot(look, up), flat = V.mad(look, up, -h), l = V.len(flat); if (l > .05) look = V.norm(V.mad(V.mul(within(V.mul(flat, 1 / l), cf, 78), l), up, h)); }
-    const hu = within(V.norm(V.add(V.mul(up, 1), V.mul(dir('hu', V.norm(V.mad(up, look, 0.35))), 1))), up, 55);
-    const hf = V.ortho(look, hu);
+    const hu = turn ? turn.hu : within(V.norm(V.add(V.mul(up, 1), V.mul(dir('hu', V.norm(V.mad(up, look, 0.35))), 1))), up, 55);
+    const hf = V.ortho(turn ? turn.hf : look, hu);
     J.hu = hu; J.hf = hf;
     J.head = V.mad(V.mad(J.neck, hu, 0.2), hf, 0.03);
     if (J.head[1] < 0.12) J.head[1] = 0.12;
@@ -275,10 +286,10 @@ const Rig = (() => {
     disc(0, 1.75, 0xffd75e, -.012); disc(1.6, 1.68, 0xffffff, -.008);
     const sm = new T.Mesh(new T.CircleGeometry(1.75, 72), new T.ShadowMaterial({ opacity: .3, color: 0x5a2b00 })); sm.rotation.x = -Math.PI / 2; sm.receiveShadow = true; mat.add(sm);
     const look = {
-      a: { skin: 0xc08a6c, kit: 0xd42a1c, dark: 0x6d100c, hair: 0x231913, lip: 0x965a4e, iris: 0x4a2e1c, size: { chest: .85, waist: 1.03, hips: .93, arm: 0, thigh: -.1, calf: -.02 }, beard: 1, crop: true, ears: 1.15, stern: 1, bare: true, band: 0x15110f, hem: 62, cut: .55,
+      a: { skin: 0xc08a6c, kit: 0xd42a1c, dark: 0x6d100c, hair: 0x231913, lip: 0x965a4e, iris: 0x4a2e1c, size: { chest: .85, waist: 1.03, hips: .93, arm: 0, thigh: 0, calf: 0 }, beard: 1, crop: true, ears: 1.15, stern: 1, bare: true, band: 0x15110f, hem: 62, cut: .55,
         face: { squint: .2, brow: 1, noseLong: .55, noseOut: .5, noseWide: -.02, bridge: .12, lips: .22, mouth: -.02, cheekbone: .15, hollow: .3, jaw: .03, chin: .3, skull: -.01 },
         grow: { line: 168.1, peak: .4, temple: [[158, 6.9], [161, 6.5], [164, 6.1], [166.5, 5.5], [168, 4.9]], cheek: [[0, 154.7], [3.3, 154.8], [4.3, 155.2], [5.9, 156.8], [6.7, 159], [7.4, 161]], tash: .55 } },
-      b: { skin: 0xd8a78f, kit: 0x1f52c4, dark: 0x0d2560, hair: 0x49301f, beardColor: 0x663c22, lip: 0xa05e50, iris: 0x587280, size: { chest: .92, waist: 1.02, hips: .92, arm: .05, thigh: -.11, calf: -.03 }, beard: .85, ears: .6, stern: .4, bare: true, tattoos: true, band: 0xf2f2f2, hem: 62, cut: .8,
+      b: { skin: 0xd8a78f, kit: 0x1f52c4, dark: 0x0d2560, hair: 0x49301f, beardColor: 0x663c22, lip: 0xa05e50, iris: 0x587280, size: { chest: .92, waist: 1.02, hips: .92, arm: .04, thigh: -.01, calf: 0 }, beard: .85, ears: .6, stern: .4, bare: true, tattoos: true, band: 0xf2f2f2, hem: 62, cut: .8,
         face: { squint: .22, brow: .9, noseLong: .35, noseOut: .42, noseWide: -.12, bridge: -.02, lips: .16, mouth: .02, cheekbone: .1, hollow: .42, jaw: -.06, chin: .35, skull: -.05 },
         grow: { line: 168.9, peak: .15, temple: [[158, 7.1], [161, 6.9], [164, 6.6], [166.5, 5.9], [168.6, 4.6]], cheek: [[0, 156.9], [2.8, 157.1], [4, 157.4], [5.4, 158.8], [6.3, 160.2], [7.4, 161.5]], tash: 1 } }
     };
@@ -345,8 +356,9 @@ const Rig = (() => {
   }
   function posed(clip, t, clock = 0) { // the pose as authored, before contact is resolved
     const s = sample(clip, t), w = Math.sin(clock * 2.6) * .009, w2 = Math.sin(clock * 2.6 + 1.7) * .009;
+    const turn = L => { if (!L) return null; const x = clamp(t / 1000 * HZ, 0, L.length - 1.001), i = Math.floor(x), o = {}; for (const f in L[i]) o[f] = V.norm(V.lerp(L[i][f], L[i + 1][f], x - i)); return o; }, ta = turn(clip.turns && clip.turns[0]), tb = turn(clip.turns && clip.turns[1]);
     let A = null, B = null;
-    for (let q = 0; q < 5; q++) { const a = solve(s.p.a, s.k.a, s.parts, B, A, w, BUILD.a), b = solve(s.p.b, s.k.b, s.parts, a, B, w2, BUILD.b); A = a; B = b; }
+    for (let q = 0; q < 5; q++) { const a = solve(s.p.a, s.k.a, s.parts, B, A, w, BUILD.a, ta), b = solve(s.p.b, s.k.b, s.parts, a, B, w2, BUILD.b, tb); A = a; B = b; }
     const f0 = feetAt(s.p), f1 = feetAt(s.k); plant(A, f0[0], f1[0], s.e); plant(B, f0[1], f1[1], s.e);
     return { A, B, s };
   }
@@ -452,7 +464,7 @@ const Rig = (() => {
   // Work out a clip's motion a slice at a time; true once finished
   function prepare(clip, budget = Infinity) {
     if (clip.film) return true; if (!clip.marks) timing(clip);
-    const M = N * 3, t0 = performance.now(), late = () => performance.now() - t0 > budget; if (!clip.poles) { steady(clip); if (late()) return false; }
+    const M = N * 3, t0 = performance.now(), late = () => performance.now() - t0 > budget; if (!clip.turns) { turning(clip); if (late()) return false; } if (!clip.poles) { steady(clip); if (late()) return false; }
     const n = clip.poles[0].length / 12, w = clip.work || (clip.work = { i: 0, a: [], b: [], S: [] });
     while (w.S.length < n) { const t = w.S.length * 1000 / HZ, S = posed(clip, t, 0); turnLimbs(S, clip, t); w.S.push(S); if (late()) return false; }
     if (!w.o) w.o = weigh(clip, w.S);
@@ -463,12 +475,53 @@ const Rig = (() => {
     }
     const K = [.05, .12, .2, .26, .2, .12, .05], smooth = L => { const out = new Float32Array(n * M); for (let i = 0; i < n; i++) for (let q = 0; q < 7; q++) { const s = L[clamp(i + q - 3, 0, n - 1)]; for (let m = 0; m < M; m++) out[i * M + m] += s[m] * K[q]; } return out; };
     const fa = smooth(w.a), fb = smooth(w.b), names = Object.keys(w.S[0].A).filter(k => Array.isArray(w.S[0].A[k])), F = names.length * 3, film = { n, names, F, A: new Float32Array(n * F), B: new Float32Array(n * F) };
-    w.S.forEach((S, i) => { for (const [J, f, to] of [[S.A, fa, film.A], [S.B, fb, film.B]]) { const j = Math.min(i, n - 2); shift(J, f, j, i - j); ankle(J, 'l'); ankle(J, 'r'); names.forEach((k, q) => to.set(J[k], i * F + q * 3)); } });
-    clip.film = film; clip.fix = true; clip.work = clip.poles = null; return true;
+    w.S.forEach((S, i) => { for (const [J, f, to] of [[S.A, fa, film.A], [S.B, fb, film.B]]) { const j = Math.min(i, n - 2); shift(J, f, j, i - j); } });
+    const LA = w.S.map(S => S.A), LB = w.S.map(S => S.B); soften(LA, LB, clip, 'a'); soften(LB, LA, clip, 'b');
+    for (const [L, to] of [[LA, film.A], [LB, film.B]]) L.forEach((J, i) => { ankle(J, 'l'); ankle(J, 'r'); names.forEach((k, q) => to.set(J[k], i * F + q * 3)); });
+    clip.film = film; clip.fix = true; clip.work = clip.poles = clip.turns = null; return true;
   }
   /* Elbows and knees swing about the line from shoulder to hand or hip to foot. Work out that angle once for the whole
      clip, hold it inside the joint's range and smooth it over time, so no limb snaps from one side to the other. */
   const LIMBS = [['l', 's', 'e', 'w', -1], ['r', 's', 'e', 'w', 1], ['l', 'hip', 'k', 'a', -1], ['r', 'hip', 'k', 'a', 1]];
+  const SPREAD = [.02, .04, .08, .12, .15, .18, .15, .12, .08, .04, .02];
+  // a direction square to a moving axis, followed as one continuous angle and never turning faster than `most` degrees a frame
+  const about = (n, axis, want, most) => { // axis(i): unit vector to turn about; want(i): the direction asked for
+    const carry = [], ask = []; let r = V.ortho(want(0), axis(0)), sum = 0;
+    for (let i = 0; i < n; i++) {
+      const u = axis(i); if (i) { const o = axis(i - 1), c = V.cross(o, u), d = V.dot(o, u); r = d < -.999 ? r : V.add(V.add(V.mul(r, d), V.cross(c, r)), V.mul(c, V.dot(c, r) / (1 + d))); r = V.ortho(r, u); }
+      const w = V.ortho(want(i), u), a = Math.atan2(V.dot(V.cross(r, w), u), V.dot(r, w)); let d = a - sum; d -= Math.round(d / (2 * Math.PI)) * 2 * Math.PI; sum += d; carry.push(r); ask.push(sum);
+    }
+    const m = most * RAD, f = ask.slice(), g = ask.slice(); for (let i = 1; i < n; i++) f[i] = f[i - 1] + clamp(ask[i] - f[i - 1], -m, m); for (let i = n - 2; i >= 0; i--) g[i] = g[i + 1] + clamp(ask[i] - g[i + 1], -m, m);
+    return carry.map((c, i) => { const a = SPREAD.reduce((o, k, q) => { const j = clamp(i + q - 5, 0, n - 1); return o + k * (f[j] + g[j]) / 2; }, 0); return V.add(V.mul(c, Math.cos(a)), V.mul(V.cross(axis(i), c), Math.sin(a))); });
+  };
+  /* Which way the hips, chest and face point, as an angle about the spine or neck carried on from one frame to the next. Kept
+     to the speed a person can turn, so a body going upside down or spinning rolls over instead of flipping in one frame. */
+  function turning(clip) {
+    const n = Math.ceil(clip.total / 1000 * HZ) + 2, all = Array.from({ length: n }, (_, i) => posed(clip, i * 1000 / HZ, 0));
+    const blur = (g, i) => SPREAD.reduce((o, k, q) => V.mad(o, g(clamp(i + q - 5, 0, n - 1)), k), [0, 0, 0]);
+    clip.turns = ['A', 'B'].map(w => {
+      const J = i => all[i][w], pf = about(n, i => J(i).up, i => J(i).pf, 13), cf = about(n, i => J(i).up, i => J(i).cf, 13), h = all.map((_, i) => J(i).hu);
+      for (let i = 1; i < n; i++) h[i] = within(h[i], h[i - 1], 8); for (let i = n - 2; i >= 0; i--) h[i] = within(h[i], h[i + 1], 8);
+      const hu = h.map((_, i) => V.norm(blur(q => h[q], i))), hf = about(n, i => hu[i], i => J(i).hf, 13); return pf.map((v, i) => ({ pf: v, cf: cf[i], hu: hu[i], hf: hf[i] }));
+    });
+  }
+  // Last, take out sudden kinks: where a limb changes speed faster than muscle could manage, its path is blended with a smoothed
+  // one. The limb that lands a strike is left alone around the hit.
+  function soften(list, foe, clip, me) {
+    const n = list.length, R = 6, hits = clip.keys.map((k, i) => k.hit && clip.p !== 'submission' && k.hit[0] !== me ? [clip.marks[i].b / 1000 * HZ, k.hit.slice(2)] : null).filter(Boolean);
+    const G = [.02, .05, .09, .13, .16, .18, .16, .13, .09, .05, .02].map((v, i, a) => v / a.reduce((x, y) => x + y));
+    LIMBS.forEach(([s, a, m, e]) => {
+      const S = list.map(J => J[s + a]), M = list.map(J => J[s + m]), E = list.map(J => J[s + e]), P = list.map(J => J[s + m + 'p']), up = M.map((v, i) => V.norm(V.sub(v, S[i]))), lo = E.map((v, i) => V.norm(V.sub(v, M[i]))), kink = new Float32Array(n), need = new Float32Array(n);
+      for (let i = 1; i < n - 1; i++) kink[i] = Math.max(...[up, lo].map(d => V.len(V.sub(V.add(d[i - 1], d[i + 1]), V.mul(d[i], 2))))) / RAD; // degrees per frame, per frame
+      const calm = i => hits.reduce((c, [f, at]) => { if (Math.abs(f - i) > 14) return c; const h = clamp(Math.round(f), 0, n - 1), T = foe[h][at], near = q => Math.min(V.len(V.sub(list[h][q[0] + q[3]], T)), V.len(V.sub(list[h][q[0] + q[2]], T))), mine = near([s, a, m, e]); return LIMBS.some(q => near(q) < mine - .001) ? c : Math.min(c, clamp((Math.abs(f - i) - 6) / 8, 0, 1)); }, 1);
+      for (let i = 0; i < n; i++) { let k = 0; for (let q = -R; q <= R; q++) k = Math.max(k, kink[clamp(i + q, 0, n - 1)] * (1 - Math.abs(q) / (R + 1))); need[i] = clamp((k - 2.5) / 5, 0, 1) * calm(i); }
+      const mean = (L, i) => G.reduce((o, k, q) => V.mad(o, L[clamp(i + q - 5, 0, n - 1)], k), [0, 0, 0]), arm = E.map((v, i) => V.sub(v, S[i])), res = [];
+      const way = arm.map((v, i) => need[i] < .01 ? v : V.lerp(v, mean(arm, i), need[i])), line = way.map(V.norm), pole = about(n, i => line[i], i => P[i], m === 'k' ? 15 : 11);
+      for (let i = 0; i < n; i++) res.push(ik(S[i], V.add(S[i], way[i]), V.len(V.sub(M[i], S[i])), V.len(V.sub(E[i], M[i])), pole[i], .02));
+      res.forEach((r, i) => { const J = list[i], leg = m === 'k'; J[s + m] = [r.mid[0], Math.max(r.mid[1], leg ? .06 : .05), r.mid[2]]; J[s + m + 'p'] = r.pole; J[s + e] = [r.end[0], Math.max(r.end[1], leg ? .075 : .05), r.end[2]];
+        if (leg) { J[s + 'ball'] = V.mad(J[s + 'a'], J[s + 't'], .12); J[s + 'thigh'] = V.lerp(J[s + a], J[s + m], .62); J[s + 'calf'] = V.lerp(J[s + m], J[s + e], .4); } else J[s + 'fist'] = V.mad(J[s + e], V.norm(V.sub(J[s + e], J[s + m])), .07); });
+    });
+  }
   function steady(clip) {
     const n = Math.ceil(clip.total / 1000 * HZ) + 2, raw = [new Float32Array(n * 12), new Float32Array(n * 12)], last = [[], []];
     for (let i = 0; i < n; i++) { const S = posed(clip, i * 1000 / HZ, 0); [S.A, S.B].forEach((J, w) => { LIMBS.forEach(([s, a, m, e, g], q) => {
