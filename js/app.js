@@ -71,6 +71,17 @@ function tick(now) {
 }
 addEventListener('resize', () => { $$('canvas[data-m]').forEach(cv => { if (cv.dataset.drawn && !queue.includes(cv)) queue.push(cv); }); views.forEach(v => v.dirty = true); });
 
+const passed = new Set((() => { try { return JSON.parse(localStorage.getItem('cornerwork.checked')) || []; } catch { return []; } })()); // guides whose questions were all answered right
+const mix = a => a.map(x => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
+// one question with its answers; `done` hears whether the choice was right
+function pose(host, [q, right, wrong, , why], more, done) {
+  const h = host.id === 'one' ? 'h2' : 'h3'; // one level below the heading it sits under
+  host.innerHTML = `<${h} id="q-${host.id}">${q}</${h}><div class="opts" role="group" aria-labelledby="q-${host.id}">${mix([right, ...wrong]).map(o => `<button>${o}</button>`).join('')}</div><div class="why" role="status"></div>`;
+  $$('button', host).forEach(b => b.onclick = () => {
+    const ok = b.textContent === right; $$('.opts button', host).forEach(x => { x.disabled = true; if (x.textContent === right) x.classList.add('yes'); else if (x === b) x.classList.add('no'); });
+    $('.why', host).innerHTML = `<p><strong>${ok ? 'Right.' : 'Not quite.'}</strong> ${why}</p>${more}`; done(ok);
+  });
+}
 const card = (id, why) => { const m = MOVES[id]; return `<a class="card" href="#${id}">${learned.has(id) ? '<span class="done">Learned</span>' : ''}${pic(id)}<div><h3>${m.n}</h3>${why ? `<p>${why}</p>` : `<small>${m.p === 'position' ? 'Position' : style[m.d].n} · ${LEVEL[m.lv]}</small>`}</div></a>`; };
 
 /* ---------- stage: canvas, orbit, transport ---------- */
@@ -222,9 +233,8 @@ function combos() {
 }
 
 function quiz() {
-  const mix = a => a.map(x => [Math.random(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
   const pool = mix(all.filter(m => m.p !== 'position')).slice(0, 10); let n = 0, score = 0, v;
-  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Name the counter</h1><p class="lead" id="ask"></p><div class="play">${stageHTML('The attack to answer')}<div><p id="score" style="font-weight:800"></p><div class="opts" id="opts"></div><div class="why" id="why" role="status"></div></div></div></section>`;
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Name the counter</h1><p class="lead" id="ask"></p><p>Prefer questions about rules, tactics and training? <a href="#know">Take the knowledge quiz</a></p><div class="play">${stageHTML('The attack to answer')}<div><p id="score" style="font-weight:800"></p><div class="opts" id="opts"></div><div class="why" id="why" role="status"></div></div></div></section>`;
   const ask = () => {
     const m = pool[n], [right, why] = mix(m.ctr.filter(c => c[0] !== m.id))[0], bad = new Set([m.id, right, ...m.ctr.map(c => c[0]), ...m.next]);
     // wrong answers come from a different starting place, so they cannot also be right
@@ -255,13 +265,33 @@ const part = (x, name) => {
 const flat = x => typeof x === 'string' ? x : x.warn || (x.t ? x.t.flat() : x.ul || x.ol).join(' ');
 const pages = GUIDES.map(g => ({ g, s: g.s.map(([h, ...ps]) => [h, plain(ps.map(flat).join(' '))]) })); // plain text for searching
 const minutes = g => Math.max(2, Math.round(pages.find(x => x.g === g).s.reduce((n, s) => n + s[1].split(' ').length, 0) / 200));
-const guideCard = g => `<a class="card" href="#guide-${g.id}">${pic(g.show)}<div><h3>${g.n}</h3><p>${g.line}</p></div></a>`;
+const guideCard = g => `<a class="card" href="#guide-${g.id}">${passed.has(g.id) ? '<span class="done">All right</span>' : ''}${pic(g.show)}<div><h3>${g.n}</h3><p>${g.line}</p></div></a>`;
 const terms = list => `<dl class="terms">${list.map(([t, d, to]) => `<div><dt>${t}</dt><dd>${d}${to ? ` <a href="#${to}">${has(to) ? 'See ' + low(MOVES[to].n) : to === 'combos' ? 'Build one' : 'Read more'}</a>` : ''}</dd></div>`).join('')}</dl>`;
 let asked = '';
+// ten questions, each from a different guide
+function know() {
+  const pool = mix(GUIDES).slice(0, 10).map(g => ({ g, c: mix(CHECKS[g.id])[0] })), missed = []; let n = 0;
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">What do you know?</h1><p class="lead" id="ask">Ten questions from the guides: rules, tactics, training and staying healthy.</p><div class="know"><p id="score"></p><div id="one"></div></div></section>`;
+  const tally = seen => { $('#score').textContent = `Question ${n + 1} of ${pool.length}. ${seen - missed.length} right so far.`; };
+  const next = () => {
+    const { g, c } = pool[n], last = n + 1 === pool.length;
+    pose($('#one'), c, `<div class="go"><button class="btn solid" id="more">${last ? 'See your score' : 'Next question'}</button><a class="btn" href="#guide-${g.id}/${c[3]}">Read about this</a></div>`, ok => {
+      if (!ok) missed.push(pool[n]); tally(n + 1); $('#more').focus({ preventScroll: true });
+      $('#more').onclick = () => {
+        if (!last) { n++; next(); return $('#one h2').focus({ preventScroll: true }); }
+        const s = pool.length - missed.length; $('#score').textContent = ''; $('#ask').textContent = `You got ${s} of ${pool.length}. ${missed.length ? 'These parts answer the ones you missed.' : 'Nothing missed.'}`;
+        $('#one').innerHTML = `${missed.length ? `<ul class="found">${missed.map(({ g, c }) => `<li><a href="#guide-${g.id}/${c[3]}"><b>${g.n}</b><span>${g.s[c[3] - 1][0]}</span></a></li>`).join('')}</ul>` : ''}<div class="go"><button class="btn solid" id="again">Ten more questions</button><a class="btn" href="#quiz">Name the counter</a></div>`;
+        $('#again').onclick = know; $('#again').focus({ preventScroll: true });
+      };
+    });
+    $('#one h2').tabIndex = -1; tally(n);
+  };
+  next();
+}
 function guides(keepAsked) {
   if (!keepAsked) asked = '';
-  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Learn the sport</h1><p class="lead">${GUIDES.length} short guides on everything around the moves: rules, scoring, distance, defence, control, training and staying healthy. Plus ${GLOSSARY.length} words explained.</p>
-    <div class="filters"><div class="find"><input id="gq" type="search" placeholder="Search, for example gloves or fence" aria-label="Search guides and glossary" value="${esc(asked)}"><a class="btn" href="#glossary">Open the glossary</a></div></div></section><div id="shelf"></div>`;
+  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Learn the sport</h1><p class="lead">${GUIDES.length} short guides on everything around the moves: rules, scoring, distance, defence, control, training and staying healthy. Plus ${GLOSSARY.length} words explained.${passed.size ? ` You have answered every question right in ${passed.size} of them.` : ' Each guide ends with three questions.'}</p>
+    <div class="filters"><div class="find"><input id="gq" type="search" placeholder="Search, for example gloves or fence" aria-label="Search guides and glossary" value="${esc(asked)}"><a class="btn" href="#glossary">Open the glossary</a><a class="btn" href="#know">Test what you know</a></div></div></section><div id="shelf"></div>`;
   const show = () => {
     const w = asked.trim().toLowerCase().split(/\s+/).filter(Boolean), all = t => w.every(x => t.toLowerCase().includes(x));
     if (!w.length) $('#shelf').innerHTML = GROUPS.map(([id, n, line], i) => `<section class="band ${i % 2 ? 'tint' : ''}"><div class="head"><h2>${n}</h2><p>${line}</p></div><div class="grid">${GUIDES.filter(g => g.g === id).map(guideCard).join('')}</div></section>`).join('');
@@ -277,11 +307,17 @@ function guides(keepAsked) {
 function reading(g) {
   const next = GUIDES[(GUIDES.indexOf(g) + 1) % GUIDES.length];
   main.innerHTML = `<section class="band on-yellow"><div class="meta"><a href="#guides">All guides</a><span>${GROUPS.find(x => x[0] === g.g)[1]}</span><span>${minutes(g)} minute read</span></div><h1 tabindex="-1">${g.n}</h1><p class="lead">${g.line}</p></section>
-  <section class="band"><div class="guide"><nav aria-label="On this page"><h2>On this page</h2><ol>${g.s.map(([h], i) => `<li><a href="#guide-${g.id}/${i + 1}">${h}</a></li>`).join('')}</ol></nav>
+  <section class="band"><div class="guide"><nav aria-label="On this page"><h2>On this page</h2><ol>${g.s.map(([h], i) => `<li><a href="#guide-${g.id}/${i + 1}">${h}</a></li>`).join('')}<li><a href="#guide-${g.id}/${g.s.length + 1}">Check yourself</a></li></ol></nav>
     <article>${g.s.map(([h, ...ps], i) => `<section id="part-${i + 1}"><h2 tabindex="-1">${h}</h2>${ps.map(x => part(x, h)).join('')}</section>`).join('')}
+    <section id="part-${g.s.length + 1}" class="check"><h2 tabindex="-1">Check yourself</h2><p>Three questions on what you have just read.</p>${CHECKS[g.id].map((c, i) => `<div class="ask" id="ask-${i}"></div>`).join('')}<p id="mark" role="status"></p></section>
     ${g.src ? `<aside class="src"><h3>Sources</h3><ul>${g.src.map(([n, u]) => `<li><a href="${u}" rel="noopener">${n}</a></li>`).join('')}</ul></aside>` : ''}
     <div class="go"><a class="btn solid" href="#guide-${next.id}">Next guide: ${next.n}</a><a class="btn" href="#guides">All guides</a></div></article></div></section>
   <section class="band tint"><div class="head"><h2>See it move</h2><p>The animations that go with this guide.</p></div><div class="grid">${g.see.map(id => card(id)).join('')}</div></section>`;
+  const marks = []; CHECKS[g.id].forEach((c, i, all) => pose($('#ask-' + i), c, `<p><a href="#guide-${g.id}/${c[3]}">Read that part again</a></p>`, ok => {
+    marks.push(ok); if (marks.length < all.length) return; const s = marks.filter(Boolean).length;
+    $('#mark').textContent = `You got ${s} of ${all.length}.${s === all.length ? ' This guide is now marked on the Learn page.' : ' Come back and try again after another read.'}`;
+    if (s === all.length) { passed.add(g.id); try { localStorage.setItem('cornerwork.checked', JSON.stringify([...passed])); } catch {} }
+  }));
 }
 function glossary() {
   main.innerHTML = `<section class="band on-yellow"><div class="meta"><a href="#guides">All guides</a></div><h1 tabindex="-1">Glossary</h1><p class="lead">${GLOSSARY.length} words you will hear from coaches, commentators and training partners.</p>
@@ -293,10 +329,10 @@ function glossary() {
 /* ---------- routing ---------- */
 function route(back) {
   let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch {} views = []; queue = [];
-  const own = { moves: () => library(''), positions, combos, quiz, guides: () => guides(back), glossary }, page = Object.hasOwn(own, id) && own[id], [gid, at] = id.startsWith('guide-') ? id.slice(6).split('/') : [], text = gid && Object.hasOwn(guide, gid) && guide[gid], art = id.startsWith('style-') && Object.hasOwn(style, id.slice(6));
+  const own = { moves: () => library(''), positions, combos, quiz, know, guides: () => guides(back), glossary }, page = Object.hasOwn(own, id) && own[id], [gid, at] = id.startsWith('guide-') ? id.slice(6).split('/') : [], text = gid && Object.hasOwn(guide, gid) && guide[gid], art = id.startsWith('style-') && Object.hasOwn(style, id.slice(6));
   if (page) page(); else if (text) reading(text); else if (art) library(id.slice(6)); else if (has(id)) detail(MOVES[id]); else home();
   thumbs(main); const h = $('h1', main); document.title = page || text || has(id) || art ? `${h.textContent} | Cornerwork MMA guide` : 'Cornerwork MMA guide';
-  const sec = text || id === 'glossary' ? 'guides' : page && id !== 'moves' ? id : has(id) || art || page ? 'moves' : ''; $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const sec = text || id === 'glossary' ? 'guides' : id === 'know' ? 'quiz' : page && id !== 'moves' ? id : has(id) || art || page ? 'moves' : ''; $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   return text && $('#part-' + (parseInt(at) || 0)); // a link can point at one part of a guide
 }
 // browsers allow sound only after the visitor has clicked or pressed a key

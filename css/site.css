@@ -125,6 +125,8 @@ main:focus,h1:focus{outline:0}main{min-height:100vh;min-height:100svh}
 .opts button{min-height:52px;text-align:left;padding:10px 16px;border:2px solid var(--black);background:#fff;color:var(--black);font-weight:800}
 .opts button.yes{background:var(--blue);color:#fff}.opts button.no{background:var(--red);color:#fff}.opts button:disabled{cursor:default}
 .why{margin-top:16px;min-height:76px}
+.know{max-width:720px;margin-top:20px}.know #score{font-weight:800}.know h2{margin-top:10px;font-size:22px}.know h2:focus{outline:0}.know .found{margin-top:0}.know .found span{color:inherit}
+.ask{margin-top:28px}.ask .why{min-height:0;margin-top:12px}.ask .why p{margin-top:6px}#mark{font-weight:800}
 footer{background:var(--black);color:#f7efe4;padding:36px max(16px,calc((100vw - 1240px)/2),4vw);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 48px;font-size:15px}
 
 /* guides */

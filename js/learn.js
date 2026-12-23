@@ -344,3 +344,95 @@ gnp: ['From any stable top position. Settle, posture, hit, settle again.', 'On a
 standup: ['The moment there is space between your hips and theirs.', 'Ten each side, hand always up. Then do it with a cup of water balanced in the guarding hand.', 'Your partner walks round you while you sit. Stand when they are out of reach, and stay down when they are not.'],
 wallwalk: ['When you are taken down near the fence, or can scoot to it in one or two moves.', 'Sit against a wall and stand using your back and feet only. Ten times.', 'Start seated against the wall, partner holding your knees. Win a wrist, get an underhook, stand and turn.']
 };
+
+/* Questions at the end of each guide: [question, right answer, two wrong answers, the part that explains it, why] */
+const CHECKS = {
+  'how-fights-work': [
+    ['Which skills does this guide call the most valuable?', 'The ones that decide where the fight happens', ['The ones that finish a fight in the shortest time', 'The ones that use the least energy'], 2, 'Footwork, the sprawl, the takedown and the stand-up choose the place. Everything else only works once you are there.'],
+    ['Across UFC history, how do about half of all fights end?', 'On the judges’ scorecards', ['By knockout or stoppage', 'By submission'], 4, 'Roughly half go to a decision, about a third end by strikes and about a fifth by submission.'],
+    ['What should you do when you are being held?', 'Keep breathing', ['Hold your breath and push', 'Squeeze back as hard as you can'], 5, 'Holding your breath while someone holds you is one of the quickest ways to get tired.']],
+  'first-months': [
+    ['What should make you walk away from a gym?', 'Hard sparring in your first weeks', ['A separate class just for beginners', 'Partners who tap early'], 1, 'Good gyms keep beginners with calm partners and make hard sparring optional and supervised.'],
+    ['What are the small competition gloves for?', 'The bag, pads and fights', ['Every sparring session', 'Grappling classes only'], 2, 'Spar in boxing gloves, or in padded MMA sparring gloves of about 7 oz when your coach says so.'],
+    ['Two pairs drift into each other on the mat. Who moves?', 'The pair in the worse position', ['The more experienced pair', 'The pair nearest the wall'], 3, 'Both stop, then the pair with the worse position resets.']],
+  rules: [
+    ['Under the November 2024 wording, when is a fighter grounded?', 'When any part except hands or feet touches the floor', ['When one hand touches the floor', 'Only when their back or both shoulders are on the floor'], 4, 'A hand down no longer protects you from a knee to the head. A knee on the floor does.'],
+    ['Which of these is legal?', 'Pushing off the fence with an open hand', ['Holding the fence for a moment to stop a takedown', 'Holding the other fighter’s glove'], 3, 'You may push off the fence, but never grab it, or the other fighter’s shorts or gloves.'],
+    ['How long may a fighter take to recover from a groin strike?', 'Up to five minutes', ['Up to one minute', 'Until the end of the round'], 3, 'The fouled fighter may take up to five minutes before the fight goes on.']],
+  scoring: [
+    ['What do judges weigh first?', 'Effective striking and grappling', ['Who walked forward more', 'Who controlled the centre'], 2, 'The other two only count when effective work cannot separate the fighters, and most rounds never get that far.'],
+    ['You hold top position all round but do no harm. Can that alone earn a 10–8?', 'No, control without damage cannot', ['Yes, if you hold it for four minutes', 'Yes, if you also got the takedown'], 3, 'Significant damage alone can earn a 10–8. Control alone cannot.'],
+    ['You won round one clearly. What does that give you in round two?', 'Nothing, each round is scored on its own', ['A one-point start', 'The benefit of the doubt if the round is close'], 1, 'Each judge scores each round separately, then adds them up.']],
+  distance: [
+    ['Which foot moves first when you step to the left?', 'The left foot', ['The right foot', 'Both together'], 2, 'The foot nearest the direction you are going moves first, and the other follows the same distance.'],
+    ['Someone is chasing you backward. What is the best way out?', 'One step back at most, then off to the side', ['Straight back, quickly, until they stop chasing', 'Turn round and reset'], 3, 'In a straight line you run out of room, and their second punch catches you on your heels.'],
+    ['How do you cut off someone who keeps circling?', 'Step sideways to where they are going', ['Follow close behind until they tire', 'Wait in the centre until they stop'], 4, 'Following gives them room. Stepping across takes it away and lets the fence do the rest.']],
+  power: [
+    ['In what order does a hard punch travel?', 'Foot, hip, shoulder, hand', ['Shoulder, hip, foot, hand', 'Hand, shoulder, trunk, then foot'], 1, 'The push starts at the floor and the hand arrives last. If one link goes early, the rest adds nothing.'],
+    ['What usually causes a knockout?', 'A punch they did not see that turns the head quickly', ['The heaviest punch, even if they are braced for it', 'A punch to the top of the head'], 3, 'A moderate punch that arrives unseen does more than a hard one they are braced for.'],
+    ['Which part of the leg should land in a round kick?', 'The shin', ['The toes', 'The top of the foot'], 5, 'The shin does the work, with the standing foot turned out so the hip can follow.']],
+  defence: [
+    ['Which layer of defence comes first?', 'Distance', ['Covering up', 'Slipping'], 1, 'A half-step back makes most strikes miss. Covering is the last layer, for when all else fails.'],
+    ['Why is a high, closed boxing guard weaker in MMA?', 'Small gloves leave gaps, and it invites a takedown', ['It hides your eyes, so the referee may stop you', 'It makes your punches slower'], 2, 'Punches come through and round it, and a fighter who only covers is easy to shoot on.'],
+    ['Where should you look to see attacks coming?', 'The chest and collarbones', ['The eyes', 'The hands'], 3, 'From there you can see hips, shoulders and hands without chasing any of them.']],
+  setups: [
+    ['When does a feint work?', 'After you have thrown the real attack', ['Only in the first ten seconds of a round', 'Whenever it is big enough'], 2, 'It must cost them something to ignore it, so they need to have felt the real one.'],
+    ['Which kind of timing should you learn first?', 'After: make them miss, then answer', ['Before: hit just as they decide to move', 'During: hit inside their punch'], 3, 'Hitting before they move is the best kind and also the hardest. Start with the answer.'],
+    ['Why does a lead hook follow a cross so well?', 'The guard closes in front and opens at the side', ['The hook is the faster punch', 'They always lean back after a straight punch'], 4, 'Straight, then round: the cross draws the hands to the middle and the hook goes round them.']],
+  southpaw: [
+    ['With opposite stances, what is your best straight punch?', 'The rear cross', ['The jab', 'Neither, only hooks land'], 1, 'The lead hands get in each other’s way, while the rear hand has a clear line.'],
+    ['Where do you usually want your lead foot against the opposite stance?', 'Outside theirs', ['Between their feet', 'Directly in line with theirs'], 2, 'Your rear hand then lines up with their centre while theirs points past you.'],
+    ['Which side of the body is the liver on?', 'The right', ['The left', 'The middle'], 4, 'That is why a southpaw’s left kick is so dangerous to an orthodox fighter’s open side.']],
+  takedowns: [
+    ['Two underhooks in the clinch means what?', 'You are close to a takedown', ['You are about to be thrown yourself', 'The clinch is even'], 1, 'Whoever is on the inside is in control, and two underhooks already gives you the body lock.'],
+    ['Your takedown keeps failing. Which part is most often missing?', 'The setup', ['The finish', 'The grip strength'], 2, 'Most people blame the finish when they never made the other person stand tall, step or push.'],
+    ['Your shot is stopped and you are under a sprawl. What now?', 'Switch, stand or pull out at once', ['Hold on tight until they get tired', 'Drop flat and wait'], 4, 'Hanging on underneath a sprawl is the most tiring place in the sport.']],
+  fence: [
+    ['Why is a sprawl weaker against the fence?', 'The hips have nowhere to go', ['The feet slip on the fence', 'The rules do not allow it'], 1, 'A sprawl works by throwing the hips back, and the fence is in the way.'],
+    ['You are holding someone on the fence with your hands locked behind the knees. What next?', 'Pull the hips off the fence, then turn them', ['Lift straight up', 'Push harder and pin them to the fence'], 2, 'Lifting straight up against the fence wastes energy. Turn them to the open floor instead.'],
+    ['When should you stop going backward?', 'When your back foot is one step from the fence', ['When your back touches it', 'When the referee tells you to come forward'], 5, 'With one step left you still have room to pivot, clinch or leave on an angle.']],
+  ground: [
+    ['What is the worst position to be in underneath?', 'Having your back taken', ['Side control', 'Half guard'], 1, 'They can choke and hit you, and you have no reply.'],
+    ['How can you tell you are framing, not pushing?', 'Your arms are bent and still', ['Your arms are straight', 'Your shoulders are burning from the effort'], 3, 'A frame rests their weight on your bones. Straight, tired arms mean you are using muscle.'],
+    ['You are underneath. What comes before trying to escape?', 'Not getting finished, then stopping the damage', ['Going for a submission while they are busy', 'Getting your legs round them'], 4, 'Chin down, elbows in, hands guarding. Then get close or get far, and only then make space.']],
+  submissions: [
+    ['What does a good choke press on?', 'Both sides of the neck', ['The windpipe', 'The back of the neck'], 2, 'It cuts blood flow to the brain and leaves the windpipe alone. Pressure in front is slower and can injure the airway.'],
+    ['When should you tap to a joint lock?', 'When the position is locked, before it hurts', ['When the pain is more than you can stand', 'When you hear a pop'], 5, 'Joints, above all knees, can go before they hurt. Tap to the position, not the pain.'],
+    ['Your arms are burning as you try to finish. What should you check?', 'The space between you and them', ['Your grip strength', 'How hard you are squeezing'], 3, 'Go back to step three: hips, knees and chest tight. Gaps are escapes.']],
+  gameplans: [
+    ['What should you aim for against a stronger wrestler?', 'The centre of the cage and straight punches', ['Single hard kicks from long range', 'Wide, powerful hooks'], 2, 'Kicks and wide hooks give them your legs and hips, and the fence helps them finish.'],
+    ['What is the first round best used for?', 'Collecting answers with feints and jabs', ['Throwing everything to get an early finish', 'Resting for later rounds'], 3, 'You learn how they react, then use it in the second.'],
+    ['You are behind with one round left. When do you take chances?', 'Early in the round', ['In the last thirty seconds', 'Only if they slow down'], 4, 'A finish or a dominant round takes time, and thirty seconds is rarely enough.']],
+  problems: [
+    ['You gas out in two minutes. What is the usual cause?', 'Tension', ['Too little running', 'Not enough food'], 1, 'Breathe out on every strike and throw at about 70 per cent.'],
+    ['You keep ending up under a sprawl. Why?', 'You shot from too far away', ['You shot too fast', 'Your grip is weak'], 2, 'Touch them with a jab before you change level, and you will know you are close enough.'],
+    ['Your chokes never finish. What is the last thing to try?', 'Squeezing harder', ['Checking the angle', 'Closing the space'], 3, 'Angle first, then space. Strength is the last fix.']],
+  week: [
+    ['How many truly hard sessions a week suit most people?', 'Two or three', ['Five or six', 'One a month'], 2, 'The rest should be easy enough to talk through, so you recover for the hard ones.'],
+    ['What is the problem with making every session medium?', 'You get the tiredness without the benefit', ['It takes too long to fit round a job', 'You lose too much weight'], 2, 'Hard days need to be hard and easy days easy.'],
+    ['What do most training injuries follow?', 'A sudden jump in volume', ['A rest week', 'Learning too many new techniques'], 5, 'Raise volume slowly, and cut it by about a third every fourth or fifth week.']],
+  solo: [
+    ['What is the first shadow-boxing round for?', 'Feet only', ['The jab', 'Going as fast as you can'], 2, 'Stance and angles, no strikes. The jab gets round two.'],
+    ['When should you hit a swinging bag?', 'As it comes back', ['As it swings away', 'Only when it is still'], 3, 'Hitting it as it returns teaches timing. Chasing it teaches you to reach.'],
+    ['What can you not learn alone?', 'Timing, distance and pressure', ['Footwork', 'Sprawls and stand-ups'], 6, 'Those need another person. Solo work keeps your shape ready for when you have one.']],
+  sparring: [
+    ['How often should you spar hard?', 'Rarely, and only with a reason', ['Every week', 'Every session, once you are fit enough'], 1, 'Most of what it teaches can be learned lighter, and what it costs your brain cannot be given back.'],
+    ['Your partner speeds up. What do you do?', 'Slow down and say so', ['Match them', 'Hit harder so they stop'], 3, 'If both of you speed up, a light round turns hard without anyone choosing it.'],
+    ['You are bigger and more experienced. Who sets the pace?', 'You do', ['Your partner does', 'Whoever lands first'], 3, 'The bigger or better one is responsible for keeping it safe.']],
+  health: [
+    ['Most concussions happen how?', 'Without being knocked out', ['Only after a knockout', 'Only in competition'], 2, 'Look for headache, dizziness, slow answers, poor balance or “I don’t feel right”.'],
+    ['Your partner says they feel foggy, then feels fine ten minutes later. What now?', 'Training ends for the day', ['Carry on lightly', 'Carry on, but only grappling'], 2, 'Any sign of concussion ends the day, even if it passes. They should see a doctor.'],
+    ['You have a hot, painful, growing bump on your skin. Can you train if you tape it?', 'No, not until a clinician says so', ['Yes, as long as the tape stays on', 'Yes, but only striking'], 5, 'It may be staph, which spreads by contact. Tape alone is not enough unless a clinician tells you it is.']],
+  food: [
+    ['When should you eat your main meal before hard training?', 'Three or four hours before', ['Right before', 'The night before, then nothing'], 1, 'That gives it time to settle. Have something small in the last hour if you need it.'],
+    ['How fast should you lose weight to reach a class?', 'About half a kilo to a kilo a week', ['Three kilos a week', 'All of it in the last three days, as water'], 3, 'Choose the class you can reach by eating a little better for two or three months.'],
+    ['You weigh in on the same day as you fight. How much water should you cut?', 'None', ['About 4 per cent', 'As much as you can sweat out'], 4, 'There is no time to recover, and rapid cuts have killed athletes.']],
+  'first-fight': [
+    ['How long should you have trained before a first fight?', 'At least a year, in striking and grappling', ['Three months, if you are fit', 'Until you win a hard sparring round against anyone'], 1, 'Your coach should also be the one to suggest it, not just you.'],
+    ['When should your last hard sparring be?', 'At least ten days before', ['Two days before', 'The morning of the fight'], 2, 'So any knock has time to show.'],
+    ['What should your corner do between rounds?', 'One voice gives one or two instructions', ['Everyone gives advice', 'Go through everything that went wrong'], 5, 'You can only use one or two things. Repeat them back so they know you heard.']],
+  history: [
+    ['Who won UFC 1?', 'Royce Gracie', ['Masahiko Kimura', 'Antonio Inoki'], 1, 'In Denver in November 1993, he won three fights in a night while giving up size to most of the field.'],
+    ['What is the kimura named after?', 'The judoka who beat Hélio Gracie with it', ['A town in Japan', 'The Japanese word for a bent shoulder'], 1, 'Masahiko Kimura won with the shoulder lock in 1951.'],
+    ['Why did knockouts come back after the wrestlers took over?', 'Strikers learned to stop takedowns', ['The gloves got smaller', 'Submissions were banned'], 2, 'Each style was an answer to the last one.']]
+};
