@@ -224,11 +224,7 @@ function positions() {
 const PRESETS = [['One-two', 'jab', 'cross'], ['One-two-three', 'jab', 'cross', 'hook'], ['One-two, low kick', 'jab', 'cross', 'lowkick'], ['Cross to the liver', 'jab', 'cross', 'bodyhook'], ['Low then high', 'lowkick', 'cross', 'highkick'], ['Jab, overhand, double', 'jab', 'overhand', 'double'], ['Hook to low kick', 'cross', 'hook', 'lowkick']];
 const LINKS = ['jab', 'cross', 'hook', 'uppercut', 'overhand', 'bodyhook', 'lowkick', 'highkick', 'teep', 'sidekick'], ENDS = ['backkick', 'backfist', 'double', 'single'];
 let combo = ['jab', 'cross', 'hook', 'lowkick'];
-function chain(ids) { // join clips: skip each one's return to stance so strikes flow into each other
-  const keys = [];
-  ids.forEach((id, n) => { const ks = MOVES[id].keys, end = n === ids.length - 1; ks.slice(n ? 1 : 0, end ? undefined : -1).forEach((k, i) => { const first = !i && n; keys.push({ ...k, of: n, src: id, t: k.t && MOVES[id].n, d: first ? Math.max(k.d, 230) : k.d, h: end ? k.h : Math.min(k.h, k.hit ? 150 : 90), say: end ? k.say : 0 }); }); });
-  keys[0] = { ...keys[0], h: 500 }; return Rig.timing({ id: 'c-' + ids.join('-'), keys, cam: [22, 9], p: 'strike' });
-}
+function chain(ids) { return { ...Rig.join(ids.map(id => MOVES[id])), id: 'c-' + ids.join('-'), cam: [22, 9], p: 'strike' }; }
 function combos() {
   main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Combinations</h1><p class="lead">One strike hides the next. Add up to six moves; a takedown or spinning attack always goes last.</p><p>Ready to throw them yourself? <a href="#rounds">Train rounds with a caller</a></p>
     <div class="queue" id="queue" role="group" aria-label="Your combination"></div><div class="play" style="margin-top:12px">${stageHTML('Animation of your combination')}

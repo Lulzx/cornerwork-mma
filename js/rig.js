@@ -365,6 +365,45 @@ const Rig = (() => {
       k.on = [k.on ? k.on[0] : 0, v / v1]; q.on = [v / v2, q.e === 'fall' ? 1.7 : 0]; });
     return clip;
   }
+  /* A combination is made from the finished films of its moves, so each part is exactly the motion of that move on its own.
+     A move ends back in stance; its last frames melt into the opening stance of the next, over longer when the two are further apart. */
+  const PAUSE = 110; // the longest a pose is held on the way through a combination; alone, a move waits longer so it can be studied
+  // where a move's own film should be read, at a time in its shortened version: holds are hurried through, starting and ending at normal speed
+  const hurry = m => {
+    const cuts = []; let saved = 0; m.keys.forEach((k, i) => { const q = m.marks[i], h = q.c - q.b; if (i && i < m.keys.length - 1 && h > PAUSE) { const cut = Math.floor((h - PAUSE) * HZ / 1000) * 1000 / HZ; if (cut > 0) { cuts.push({ at: q.b - saved, b: q.b, h, p: h - cut }); saved += cut; } } });
+    return { cuts, short: t => t - cuts.reduce((s, c) => s + (t <= c.b ? 0 : t >= c.b + c.h ? c.h - c.p : (t - c.b) * (1 - c.p / c.h)), 0),
+      own: t => { let r = t; for (const c of cuts) { if (t < c.at) break; const u = (t - c.at) / c.p, e = c.p / c.h; if (u >= 1) r += c.h - c.p; else { r = c.b + c.h * (((2 * e - 2) * u + 3 - 3 * e) * u * u + e * u); break; } } return r; } };
+  };
+  const REACH = 50; // extra frames of melting for each metre between the two poses
+  function join(moves) {
+    const keys = [], marks = [], parts = [], ms = 1000 / HZ; let at = 0, lap = 0; // at: the frame of the joined film where the next part starts
+    const apart = (p, k) => Math.max(...['a', 'b'].flatMap(w => ['hip', 'neck', 'lf', 'rf', 'lh', 'rh'].map(j => [p[w][j], k[w][j]]).filter(([x, y]) => x && y && typeof x[0] === 'number' && typeof y[0] === 'number').map(([x, y]) => V.len(V.sub(x, y)))));
+    moves.forEach((m, n) => {
+      if (!m.marks) timing(m); const { short, own } = hurry(m), next = moves[n + 1], last = m.keys.length - 1, from = Math.max(0, Math.floor(m.marks[1].a / ms) - (n ? lap : 30)), off = (at - from) * ms;
+      const soon = next ? Math.min(26, 8 + Math.round(apart(m.keys[last], next.keys[0]) * REACH)) : 0, to = next ? Math.round(short(m.marks[last].b) / ms) + soon - 8 : Math.ceil(short(m.total) / ms) + 2;
+      if (n) marks[marks.length - 1].c = m.marks[1].a + off;
+      m.keys.forEach((k, i) => { if (n && !i) return; const q = { a: short(m.marks[i].a), b: short(m.marks[i].b), c: short(m.marks[i].c) }; keys.push({ ...k, of: n, src: m.id, t: k.t && m.n, say: next ? 0 : k.say }); marks.push(i ? { a: q.a + off, b: q.b + off, c: q.c + off } : { a: 0, b: 0, c: q.c + off }); });
+      parts.push({ m, from, to, at, own, lap: n ? lap : 0 }); at += to - from - soon; lap = soon;
+    });
+    return { keys, marks, parts, total: marks[marks.length - 1].c };
+  }
+  // the pose k of the way from a to b. Halfway between two poses a limb would be too short, so it is bent again at its true length
+  function mix(names, a, b, k) {
+    const J = {}, one = v => Math.abs(V.len(v) - 1) < 1e-3, at = (f, c) => [f[c * 3], f[c * 3 + 1], f[c * 3 + 2]], of = j => at(b, names.indexOf(j)), out = new Float32Array(b.length);
+    names.forEach((name, c) => { const p = at(a, c), q = at(b, c), v = V.lerp(p, q, k); J[name] = one(p) && one(q) ? V.norm(v) : v; });
+    LIMBS.forEach(([s, a, m, e], l) => { const S = J[s + a], E = J[s + e], l1 = V.len(V.sub(of(s + m), of(s + a))), l2 = V.len(V.sub(of(s + e), of(s + m))), r = lift(S, ik(S, E, l1, l2, V.ortho(J[s + m + 'p'], V.norm(V.sub(E, S))), .02), l < 2 ? .05 : .06); J[s + m] = r.mid; J[s + m + 'p'] = r.pole; J[s + e] = r.end;
+      if (l > 1) { J[s + 'ball'] = V.mad(r.end, J[s + 't'], .12); J[s + 'thigh'] = V.lerp(S, r.mid, .62); J[s + 'calf'] = V.lerp(r.mid, r.end, .4); } else J[s + 'fist'] = V.mad(r.end, V.norm(V.sub(r.end, r.mid)), .07); });
+    ankle(J, 'l'); ankle(J, 'r'); names.forEach((name, c) => out.set(J[name], c * 3)); return out;
+  }
+  function splice(clip, budget) {
+    for (const p of clip.parts) if (!p.m.film) { if (!prepare(p.m, budget) || budget < Infinity) return false; } // one slice of work at a time, so the page never freezes
+    const { names, F } = clip.parts[0].m.film, z = clip.parts[clip.parts.length - 1], n = z.at + z.to - z.from, film = { ...clip.parts[0].m.film, n, calm: null, A: new Float32Array(n * F), B: new Float32Array(n * F) };
+    clip.parts.forEach(({ m, from, to, at, own, lap }) => { for (const w of ['A', 'B']) for (let i = from; i < to; i++) {
+      const o = (at + i - from) * F, r = Math.min(m.film.n - 1, own(i * 1000 / HZ) * HZ / 1000), i0 = Math.floor(r + 1e-3), pose = q => m.film[w].subarray(q * F, (q + 1) * F), x = (i - from + 1) / (lap + 1);
+      let src = pose(i0); if (r - i0 > 1e-3) src = mix(names, src, pose(i0 + 1), r - i0);
+      film[w].set(x < 1 ? mix(names, film[w].slice(o, o + F), src, x * x * x * (x * (6 * x - 15) + 10)) : src, o); } });
+    clip.film = film; clip.fix = true; return true;
+  }
   const lately = (clip, i, t) => { while (i && !clip.keys[i].hit && t - clip.marks[i - 1].b < 450) i--; return { hit: clip.keys[i].hit, since: t - clip.marks[i].b, at: clip.marks[i].b }; }; // the blow being struck, or the one that has just landed: its mark and its sting outlast the touch
   function sample(clip, t) {
     if (!clip.marks) timing(clip);
@@ -507,7 +546,7 @@ const Rig = (() => {
   }
   // Work out a clip's motion a slice at a time; true once finished
   function prepare(clip, budget = Infinity) {
-    if (clip.film) return true; if (!clip.marks) timing(clip);
+    if (clip.film) return true; if (clip.parts) return splice(clip, budget); if (!clip.marks) timing(clip);
     const M = N * 3, t0 = performance.now(), late = () => performance.now() - t0 > budget; if (!clip.turns) { turning(clip); if (late()) return false; } if (!clip.poles) { steady(clip); if (late()) return false; }
     const n = clip.poles[0].length / 12, w = clip.work || (clip.work = { i: 0, a: [], b: [], S: [] });
     while (w.S.length < n) { const t = w.S.length * 1000 / HZ, S = posed(clip, t, 0); turnLimbs(S, clip, t); w.S.push(S); if (late()) return false; }
@@ -795,5 +834,5 @@ const Rig = (() => {
     g.globalAlpha = view.alpha === undefined ? 1 : view.alpha; g.drawImage(renderer.domElement, 0, 0, w, h); g.globalAlpha = 1;
     return true;
   }
-  return { draw, frame, state, posed, overlap, prepare, sample, timing, V, ready: () => ok };
+  return { draw, frame, state, posed, overlap, prepare, sample, timing, join, V, ready: () => ok };
 })();
