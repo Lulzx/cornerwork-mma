@@ -626,6 +626,9 @@ const { MOVES, STYLES, PATH, PHASES } = (() => {
   // the last few centimetres that bring each blow onto the skin, measured on the finished bodies: limb, then x, y, z in metres
   const LAND = { cross: { 1: ['rw', 0.066, 0.006, 0.004] }, overhand: { 3: ['rw', 0.072, -0.022, -0.08] }, bodyhook: { 2: ['lw', 0.013, 0.073, 0.02] }, slip: { 2: ['rw', 0.008, 0.003, -0.003] }, teep: { 2: ['ra', 0.009, 0, 0.0] }, check: { 1: ['ra', 0.0104, 0.0098, -0.0223], 3: ['rw', 0.0269, -0.0046, -0.0028] }, backkick: { 3: ['ra', 0.079, -0.078, 0.059] }, backfist: { 3: ['rw', 0.034, -0.003, 0.036] }, gnp: { 2: ['rw', 0.0069, -0.0452, 0.0236], 4: ['lw', 0.0031, -0.0584, -0.0232] }, standup: { 1: ['ra', 0.058, -0.004, -0.006] } };
   for (const id in LAND) for (const i in LAND[id]) M.find(m => m.id === id).keys[i].land = LAND[id][i];
+  // how each submission ends: blue taps with the free hand, on the nearest part of red or on the mat, and red lets go
+  const TAPS = { rnc: ['r', ['re', 'rw'], .1], armbar: ['l', ['lhip', 'lk'], .125], triangle: ['l', 'mat', .04, -.06, -.08], guillotine: ['l', ['rhip', 'rk'], .14], kimura: ['l', ['rhip', 'rk'], .135], armtriangle: ['r', ['hip', 'neck'], .18], anklelock: ['l', 'mat', .035], kneebar: ['r', 'mat', .035] };
+  for (const m of M) if (TAPS[m.id]) { const k = m.keys[m.keys.length - 1]; m.tap = TAPS[m.id]; k.h = 1650; k.x += ' They tap: let go at once.'; }
   const byId = Object.fromEntries(M.map(m => [m.id, m])); M.forEach(m => Rig.timing(m));
 
   const STYLES = [

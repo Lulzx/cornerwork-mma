@@ -576,7 +576,26 @@ const Rig = (() => {
     }
     tempo(LA, clip, 'a'); tempo(LB, clip, 'b'); spare(LA); spare(LB); land(LA, clip, 'a'); land(LB, clip, 'b');
     for (const [L, to] of [[LA, film.A], [LB, film.B]]) L.forEach((J, i) => { ankle(J, 'l'); ankle(J, 'r'); names.forEach((k, q) => to.set(J[k], i * F + q * 3)); });
+    if (clip.tap) tapOut(clip, film);
     clip.film = film; clip.fix = true; clip.work = clip.poles = clip.turns = null;
+  }
+  /* The end of a submission: blue's free hand opens and taps three times, then red lets go.
+     clip.tap = [hand, what it taps: 'mat' or two of red's joints, distance from that line to the fist when the palm is flat on it]. Times are ms after the lock is on. */
+  const TAP = { from: 100, at: [23, 35, 47].map(f => f * 1000 / HZ), free: 900, loose: 480, ease: .36, high: .13 };
+  function tapOut(clip, film) {
+    const { n, names, F, A, B } = film, last = clip.marks[clip.marks.length - 1], col = j => names.indexOf(j) * 3, get = (f, i, j) => { const o = i * F + col(j); return [f[o], f[o + 1], f[o + 2]]; }, at = ms => Math.round((last.b + ms) * HZ / 1000);
+    // letting go: the last part of the squeeze, run backwards
+    const hold = at(TAP.free), back = (last.b - TAP.ease * (last.b - last.a)) * HZ / 1000, keep = { A: A.slice(), B: B.slice() };
+    for (let i = hold + 1; i < n; i++) { const u = Math.min(1, (i - hold) / (TAP.loose * HZ / 1000)), r = hold - (hold - back) * u * u * (3 - 2 * u), a = Math.floor(r); for (const [f, k] of [[A, keep.A], [B, keep.B]]) f.set(r - a < 1e-3 ? k.subarray(a * F, (a + 1) * F) : mix(names, k.subarray(a * F, (a + 1) * F), k.subarray((a + 1) * F, (a + 2) * F), r - a), i * F); }
+    const [h, on, off, dx = 0, dz = 0] = clip.tap, [f0, f1, f2] = TAP.at;
+    const high = ms => { if (ms <= f0) { const u = clamp((ms - TAP.from) / (f0 - TAP.from), 0, 1); return Math.sin(Math.PI * Math.pow(u, 1.4)); } const u = ms < f1 ? (ms - f0) / (f1 - f0) : ms < f2 ? (ms - f1) / (f2 - f1) : 1; return 4 * u * (1 - u) * .8; };
+    for (let i = at(TAP.from); i < n; i++) {
+      const ms = (i - at(0)) * 1000 / HZ, u = clamp((ms - TAP.from) / (f0 - TAP.from), 0, 1), v = clamp((ms - TAP.free) / TAP.loose, 0, 1), w = u * u * (3 - 2 * u) * (1 - v * v * (3 - 2 * v)), S = get(B, i, h + 's'), E = get(B, i, h + 'e'), W = get(B, i, h + 'w'), P = get(B, i, h + 'fist'), l1 = V.len(V.sub(E, S)), l2 = V.len(V.sub(W, E)), fold = Math.sqrt(l1 * l1 + l2 * l2 - 2 * l1 * l2 * Math.cos(.56)); let C, N = [0, 1, 0];
+      if (on === 'mat') C = [P[0] + dx, off, P[2] + dz]; else { const a = get(A, i, on[0]), b = get(A, i, on[1]), d = V.sub(b, a), c = V.mad(a, d, clamp(V.dot(V.sub(P, a), d) / V.dot(d, d), 0, 1)); N = V.norm(V.sub(P, c)); C = V.mad(c, N, off); }
+      const goal = V.mad(V.lerp(P, C, w), N, TAP.high * high(ms)); let to = V.add(goal, V.sub(W, P)), r; const pole = get(B, i, h + 'ep');
+      for (let q = 0; q < 4; q++) { r = lift(S, ik(S, to, l1, l2, V.ortho(pole, V.norm(V.sub(to, S))), w > 0 ? Math.min(fold, V.len(V.sub(W, S))) : .02), .05); r.fist = V.mad(r.end, V.norm(V.sub(r.end, r.mid)), .07); to = V.add(to, V.sub(goal, r.fist)); }
+      for (const [j, v] of [['e', r.mid], ['w', r.end], ['ep', r.pole], ['fist', r.fist]]) B.set(v, i * F + col(h + j));
+    }
   }
   /* Elbows and knees swing about the line from shoulder to hand or hip to foot. Work out that angle once for the whole
      clip, hold it inside the joint's range and smooth it over time, so no limb snaps from one side to the other. */
@@ -805,13 +824,14 @@ const Rig = (() => {
     // eyes blink every few seconds and squeeze shut when the head is hit or a hold bites; the mouth opens with it
     [[A, 'a', 0], [B, 'b', 2.3]].forEach(([J, me, ph]) => {
       const c = (view.clock || 0) + ph, beat = (c + .9 * Math.sin(c * .37)) % 3.7, blink = view.clock ? clamp(1 - Math.abs(beat - .09) / .09, 0, 1) : 0, k = s.blow, hold = view.clip.p === 'submission', mine = k.hit && k.hit[0] === me, on = clamp((k.since + 50) / 70, 0, 1);
-      const pain = !mine ? 0 : hold ? on * .85 : on * clamp((420 - k.since) / 160, 0, 1) * (/face|chin|ear|head|throat/.test(k.hit) ? 1 : .55);
+      const pain = !mine ? 0 : hold ? on * .85 * (view.clip.tap ? clamp((TAP.free + 300 - k.since) / 300, 0, 1) : 1) : on * clamp((420 - k.since) / 160, 0, 1) * (/face|chin|ear|head|throat/.test(k.hit) ? 1 : .55);
       J.shut = Math.max(blink, pain); J.gasp = Math.max(pain * .9, k.hit && !mine && !hold ? on * clamp((300 - k.since) / 150, 0, 1) * .4 : 0); // the one who strikes breathes out
     });
     // hands open to hold something or to post on the mat, and close to guard and to strike
     [[A, 'a'], [B, 'b']].forEach(([J, me]) => ['l', 'r'].forEach(q => {
       const f = q + 'h', target = k => typeof k[me][f] === 'string' ? k[me][f] : k[me][f][0], blow = k => k.hit && view.clip.p !== 'submission' && k.hit[0] !== me && String(target(k)).slice(2) === k.hit.slice(2);
       const holds = k => grips(k[me], f) && !blow(k) ? 1 : 0, e = s.e; J[q + 'open'] = Math.max(holds(s.p) * (1 - e) + holds(s.k) * e, blow(s.k) || blow(s.p) ? 0 : clamp((.2 - J[q + 'w'][1]) / .08, 0, 1)); }));
+    if (view.clip.tap && s.i === view.clip.keys.length - 1) { const q = view.clip.tap[0] + 'open'; B[q] = Math.max(B[q], clamp((s.since - TAP.from) / 120, 0, 1)); } // a flat hand
     figs.a.pose(A, view, h, view.solo ? null : B); figs.b.pose(B, view, h, A);
     figs.b.root.visible = !view.solo; mat.visible = view.floor !== false;
     fence.visible = view.clip.fence !== undefined; if (fence.visible) fence.position.set(view.clip.fence, 0, 0);
@@ -823,7 +843,10 @@ const Rig = (() => {
     if (view.shift) camera.setViewOffset(w, h, -view.shift[0] * w, -view.shift[1] * h, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     star.visible = false;
-    if (s.blow.hit && s.blow.since > -40 && s.blow.since < 320) {
+    const slap = view.clip.tap && s.i === view.clip.keys.length - 1 ? TAP.at.filter(t => s.since >= t - 15 && s.since < t + 170).pop() : undefined;
+    if (slap !== undefined) { // a small mark at each tap, seen even when a body hides the hand
+      star.visible = !view.solo; star.position.set(...state(view.clip, s.blow.at + slap).B[view.clip.tap[0] + 'fist']); star.quaternion.copy(camera.quaternion); star.scale.setScalar(.34); star.children.forEach(o => { o.material.opacity = clamp((slap + 170 - s.since) / 90, 0, 1); });
+    } else if (s.blow.hit && s.blow.since > -40 && s.blow.since < 320) {
       const [who, j] = s.blow.hit.split('.'), S = view.clip.fix && s.blow.since > 0 ? state(view.clip, s.blow.at) : { A, B }, p = S[who === 'a' ? 'A' : 'B'][j]; // the mark stays where the blow landed
       star.visible = !view.solo; star.position.set(p[0], p[1], p[2]); star.quaternion.copy(camera.quaternion); star.rotateZ(.3);
       star.scale.setScalar((view.clip.p === 'submission' ? .45 : 1) * (.7 + .4 * EASE.out(clamp((s.blow.since + 40) / 200, 0, 1)))); star.children.forEach(o => { o.material.opacity = clamp((320 - s.blow.since) / 160, 0, 1); });
@@ -834,5 +857,5 @@ const Rig = (() => {
     g.globalAlpha = view.alpha === undefined ? 1 : view.alpha; g.drawImage(renderer.domElement, 0, 0, w, h); g.globalAlpha = 1;
     return true;
   }
-  return { draw, frame, state, posed, overlap, prepare, sample, timing, join, V, ready: () => ok };
+  return { draw, frame, state, posed, overlap, prepare, sample, timing, join, TAP, V, ready: () => ok };
 })();
