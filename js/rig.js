@@ -729,6 +729,12 @@ const Rig = (() => {
     const w = cv.width, h = cv.height; if (!w || !h) return true;
     const cur = renderer.getSize(new T.Vector2()); if (cur.x !== w || cur.y !== h) renderer.setSize(w, h, false);
     const { A, B, s } = (view.clip.fix ? state : posed)(view.clip, view.t, view.clock || 0);
+    // eyes blink every few seconds and squeeze shut when the head is hit or a hold bites; the mouth opens with it
+    [[A, 'a', 0], [B, 'b', 2.3]].forEach(([J, me, ph]) => {
+      const c = (view.clock || 0) + ph, beat = (c + .9 * Math.sin(c * .37)) % 3.7, blink = view.clock ? clamp(1 - Math.abs(beat - .09) / .09, 0, 1) : 0, k = s.k, hold = view.clip.p === 'submission', mine = k.hit && k.hit[0] === me, on = clamp((s.since + 50) / 70, 0, 1);
+      const pain = !mine ? 0 : hold ? on * .85 : on * clamp((420 - s.since) / 160, 0, 1) * (/face|chin|ear|head|throat/.test(k.hit) ? 1 : .55);
+      J.shut = Math.max(blink, pain); J.gasp = Math.max(pain * .9, k.hit && !mine && !hold ? on * clamp((300 - s.since) / 150, 0, 1) * .4 : 0); // the one who strikes breathes out
+    });
     // hands open to hold something or to post on the mat, and close to guard and to strike
     [[A, 'a'], [B, 'b']].forEach(([J, me]) => ['l', 'r'].forEach(q => {
       const f = q + 'h', target = k => typeof k[me][f] === 'string' ? k[me][f] : k[me][f][0], blow = k => k.hit && view.clip.p !== 'submission' && k.hit[0] !== me && String(target(k)).slice(2) === k.hit.slice(2);

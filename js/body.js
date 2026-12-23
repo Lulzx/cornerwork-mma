@@ -198,7 +198,7 @@ const Body = (() => {
     fill(g).setIndex(sizeOf(S.I, 1));
 
     const col = h => ({ value: new T.Color(h).convertSRGBToLinear() }), M3 = () => ({ value: new T.Vector3() });
-    const U = { uM: { value: new Float32Array(M.length) }, uFist: { value: new T.Vector2(1, 1) }, uSkin: col(c.skin), uKit: col(c.kit), uDark: col(c.dark), uHair: col(c.hair), uLip: col(c.lip), uIris: col(c.iris), uBand: col(c.band), uBeardC: col(c.beardColor || c.hair), uCrop: { value: c.crop ? 1 : 0 }, uTash: { value: c.grow.tash }, uCut: { value: c.cut }, uHem: { value: c.hem }, uTat: { value: c.tattoos ? 1 : 0 }, uInk: { value: inkMap(T, c.tattoos) },
+    const U = { uM: { value: new Float32Array(M.length) }, uFist: { value: new T.Vector2(1, 1) }, uFace: { value: new T.Vector2(0, 0) }, uSkin: col(c.skin), uKit: col(c.kit), uDark: col(c.dark), uHair: col(c.hair), uLip: col(c.lip), uIris: col(c.iris), uBand: col(c.band), uBeardC: col(c.beardColor || c.hair), uCrop: { value: c.crop ? 1 : 0 }, uTash: { value: c.grow.tash }, uCut: { value: c.cut }, uHem: { value: c.hem }, uTat: { value: c.tattoos ? 1 : 0 }, uInk: { value: inkMap(T, c.tattoos) },
       uSway: M3(), uPx: { value: .001 }, uSun: { value: new T.Vector3(-1.6, 4.2, 2.6).normalize() } };
     const HEAD = 'attribute vec3 rest,za,zb,shut,shutn;uniform vec2 uFist;varying vec3 vR,vA,vB;\n' + SKIN;
     const build = (name, m, frag) => { // lit material and matching shadow material that skin the same way
@@ -206,7 +206,7 @@ const Body = (() => {
       m.onBeforeCompile = s => { vert(s); s.fragmentShader = frag(s.fragmentShader); }; m.customProgramCacheKey = () => name;
       const d = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking, side: T.DoubleSide }); d.onBeforeCompile = s => { vert(s); }; d.customProgramCacheKey = () => name + '-depth'; return d;
     };
-    const DECL = 'varying vec3 vR,vA,vB;uniform vec3 uSkin,uKit,uDark,uHair,uLip,uIris,uBand,uBeardC;uniform float uCrop,uTat,uTash,uCut,uHem;uniform sampler2D uInk;\n';
+    const DECL = 'varying vec3 vR,vA,vB;uniform vec3 uSkin,uKit,uDark,uHair,uLip,uIris,uBand,uBeardC;uniform float uCrop,uTat,uTash,uCut,uHem;uniform vec2 uFace;uniform sampler2D uInk;\n';
     // light that has travelled through skin: a soft red band where light turns to shade
     const GLOW = `#include <lights_fragment_end>
       #if NUM_DIR_LIGHTS > 0
@@ -238,7 +238,7 @@ const Body = (() => {
         { vec3 e=q-vec3(34.79,122.92,-1.85),d=vec3(.7143,-.4313,.5510); float t=dot(e,d)/26.87,w=dot(e,vec3(.5168,.8561,0.));
           vec2 uv=vec2(-1.); if(ax<17.5&&q.y<150.&&q.y>95.) uv=vec2((q.z>1.?144.:432.)+q.x*8.,(152.-q.y)*8.); else if(q.x>30.&&t>0.&&t<.95) uv=vec2(704.+w*15.,t*256.);
           vec3 mk=texture2D(uInk,vec2(uv.x/1024.,1.-uv.y/512.)).rgb*step(0.,uv.x)*uTat; k=mix(k,k*.03+vec3(.006,.009,.012),mk.r*.94); k=mix(k,k*.15+vec3(.24,.012,.01),mk.b*.85*(1.-mk.r)); }
-        float lips=1.-length(vec2(q.x/2.5,(q.y-156.1)/.75)); k=mix(k,uLip*(.9+.3*noise(vec3(q.x*6.,q.y*1.5,1.))),isHead*smoothstep(-.12,.3,lips)*step(9.,q.z)*.8); rough=mix(rough,.36,isHead*smoothstep(0.,.3,lips)); k*=1.-isHead*step(9.,q.z)*.6*bell(q.y-156.12-.05*cos(q.x*2.),.1)*step(ax,2.3);
+        float lips=1.-length(vec2(q.x/2.5,(q.y-156.1)/.75)); k=mix(k,uLip*(.9+.3*noise(vec3(q.x*6.,q.y*1.5,1.))),isHead*smoothstep(-.12,.3,lips)*step(9.,q.z)*.8); rough=mix(rough,.36,isHead*smoothstep(0.,.3,lips)); k*=1.-isHead*step(9.,q.z)*.6*bell(q.y-156.12-.05*cos(q.x*2.),.1)*step(ax,2.3); k=mix(k,vec3(.035,.008,.007),isHead*step(9.,q.z)*uFace.y*smoothstep(1.,.75,length(vec2(q.x/1.75,(q.y-156.02)/(.02+.42*uFace.y))))); // a mouth that opens on a hard breath
         // scalp and beard shadow under the hair strands
         float speck=.8+.25*noise(q*7.),beard=max(min(vB.y,-lips*2.),min(max(vB.z,-9.),-lips*2.)-(1.-uTash)*.25),bare=smoothstep(-.35,.45,vB.z)*step(vB.y,.2);
         float shade=smoothstep(-.35,.45,beard)*mix(1.,uTash,bare),scalp=smoothstep(-.3,.35,vB.x)*mix(1.,mix(.5,1.,smoothstep(160.,167.5,q.y+max(0.,-q.z)*.25)),1.-uCrop);
@@ -246,14 +246,14 @@ const Body = (() => {
         k=mix(k,mix(uSkin,uBeardC,.9)*.75,isHead*shade*.9*speck); k=mix(k,mix(uSkin,uHair,.95)*.8,isHead*scalp*.95*speck); rough=mix(rough,.72,isHead*max(scalp,shade)); glow*=1.-isHead*max(scalp,shade);
         float brow=q.y-(164.35+.4*(1.-pow((ax-3.9)/2.6,2.))); k=mix(k,mix(uSkin,uHair,.8)*.8,isHead*.75*bell(brow,.46)*smoothstep(2.6,1.9,abs(ax-3.6))*step(6.,q.z));
         // eyes: wet white, ringed iris, pupil, lashes
-        float ex=ax-3.25,ey=q.y-162.42,lid=.56*(1.-pow(abs(ex-.1)/1.6,2.2)),low=.46*(1.-pow(abs(ex)/1.6,2.)),inEye=isHead*step(5.,q.z)*step(abs(ex),1.6),open=inEye*smoothstep(-.05,.05,min(lid-ey,ey+low)),r=length(vec2(ex,ey-.05));
+        float ex=ax-3.25,ey=q.y-162.42,lid=.56*(1.-pow(abs(ex-.1)/1.6,2.2)),low=.46*(1.-pow(abs(ex)/1.6,2.));lid=mix(lid,-low*.75,uFace.x);float inEye=isHead*step(5.,q.z)*step(abs(ex),1.6),open=inEye*smoothstep(-.05,.05,min(lid-ey,ey+low)),r=length(vec2(ex,ey-.05));
         k=mix(k,k*.5,inEye*bell(ey-lid-.32,.22)*.6); k=mix(k,k*vec3(.75,.5,.46),inEye*bell(ey+low+.1,.16)*.8);
         vec3 eye=vec3(.56,.51,.47)*(1.-.35*smoothstep(.9,1.6,abs(ex)))*(1.-.6*smoothstep(.25,0.,lid-ey)); vec3 iris=uIris*(.6+.9*noise(vec3(atan(ey,ex)*5.,r*2.,3.)))*(1.-.75*smoothstep(.42,.6,r));
         eye=mix(eye,iris,smoothstep(.64,.56,r)); eye=mix(eye,vec3(.004),smoothstep(.27,.21,r)); eye+=vec3(.8)*smoothstep(.13,.06,length(vec2(q.x-sign(q.x)*3.25+.2,ey-.24))); k=mix(k,eye,open); rough=mix(rough,.12,open); glow*=1.-open;
         k=mix(k,vec3(.012,.008,.006),inEye*bell(ey-lid,.09)*.95); k=mix(k,k*.5,inEye*bell(ey+low,.07)*.6);
         float glove=on(vA.z); k=mix(k,mix(uDark,uKit,.35)*(.85+.25*noise(q*1.3)),glove); rough=mix(rough,.5+.1*noise(q*4.),glove); glow*=1.-glove; h+=glove*(.05*noise(q*1.1)+.035*noise(q*9.)-.14*bell(vA.z-.7,.12)-.1*bell(vA.z-3.2,.12)); k*=1.-.45*glove*bell(vA.z-.7,.1);
         k*=1.-.3*smoothstep(.0,-1.,h)*step(ax,19.); rough+=.12*(noise(q*1.7)-.5)-.07*bell(q.y-163.,8.)*isHead*(1.-max(scalp,shade)); // sweat catches the light unevenly
-        h+=((noise(q*8.)-.5)*.022+(noise(q*3.3)-.5)*.03)*smoothstep(.45,.08,far)*(1.-open);
+        h+=((noise(q*19.)-.5)*.0075+(noise(q*9.)-.5)*.009+(noise(q*3.3)-.5)*.011)*smoothstep(.45,.08,far)*(1.-open);
         vec4 diffuseColor=vec4(k,opacity);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(rough,.08,1.);').replace('#include <normal_fragment_maps>', 'normal=bump(normal,h);').replace('#include <lights_fragment_end>', GLOW));
 
@@ -381,7 +381,7 @@ const Body = (() => {
     const spring = (k, d, max) => { let at = null, v = [0, 0, 0]; return { reset(p) { at = p.slice(); v = [0, 0, 0]; }, run(p, dt) { if (!at || V.len(V.sub(p, at)) > .6) this.reset(p); for (let left = dt; left > 0; left -= .006) { const h = Math.min(left, .006); v = V.add(v, V.mul(V.sub(V.mul(V.sub(p, at), k), V.mul(v, d)), h)); at = V.mad(at, v, h); } const lag = V.sub(at, p), l = V.len(lag); return l > max ? V.mul(lag, max / l) : lag; } }; };
     const looks = new WeakMap(); // hair and cloth keep their own state for every picture being drawn
     return { root, pose(J, view, height, opp) {
-      bones(J); U.uM.value.set(M); U.uFist.value.set(1 - (J.lopen || 0), 1 - (J.ropen || 0)); U.uPx.value = .4617 / Math.max(1, height || 400); const own = view.key || view;
+      bones(J); U.uM.value.set(M); U.uFist.value.set(1 - (J.lopen || 0), 1 - (J.ropen || 0)); U.uFace.value.set(J.shut || 0, J.gasp || 0); U.uPx.value = .4617 / Math.max(1, height || 400); const own = view.key || view;
       const now = performance.now(), tip = V.mad(J.head, J.hu, .12); let st = looks.get(own); if (!st) looks.set(own, st = { hair: spring(260, 15, .09), at: 0 }); const dt = (now - st.at) / 1000; st.at = now; if (dt > .15) st.hair.reset(tip);
       U.uSway.value.set(...V.mul(st.hair.run(tip, Math.min(dt, .12)), 11)); cloth.run(own, dt, J, opp);
     } };

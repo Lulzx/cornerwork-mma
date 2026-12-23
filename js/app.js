@@ -61,6 +61,11 @@ function tick(now) {
     if (v.play) { const was = v.t; v.t += dt * v.speed; if (v.sound) Sound.play(v.clip, was, v.t, v.speed); if (v.t > v.clip.total + 500) { v.t = 0; v.onloop && v.onloop(v); } }
     if (v.to) { const k = 1 - Math.exp(-dt / 90); v.az += (v.to.az - v.az) * k; v.el += (v.to.el - v.el) * k; if (Math.abs(v.to.az - v.az) + Math.abs(v.to.el - v.el) < .2) v.to = null; v.dirty = true; }
     if (!v.play && !v.dirty && calm) continue; v.dirty = false;
+    if (v.near) { // closer in, the camera follows what matters: the blow or the hold, otherwise the hands and necks
+      const asp = v.cv.clientWidth / v.cv.clientHeight || 1, k = calm ? 1 : 1 - Math.exp(-dt / 110); v.zoom += (v.near - v.zoom) * k; if (Math.abs(v.near - v.zoom) < .003) v.zoom = v.near; else v.dirty = true;
+      const { A, B, s } = Rig.state(v.clip, v.t), hit = s.k.hit, at = hit ? (hit[0] === 'a' ? A : B)[hit.slice(2)] : [0, 1, 2].map(x => (A.neck[x] + B.neck[x] + A.lw[x] + A.rw[x]) / 4), c = Rig.frame(v.clip, ...v.clip.cam, asp).c;
+      v.poi = v.poi ? v.poi.map((p, x) => p + (at[x] - p) * (calm ? 1 : 1 - Math.exp(-dt / 180))) : at; const w = Math.min(1, (1 - v.zoom) * 1.9); v.focus = c.map((p, x) => p + (v.poi[x] - p) * w);
+    }
     size(v.cv); v.clock = calm ? 0 : clock; // the figures fade across the loop point rather than snapping back
     v.alpha = v.play ? Math.min(1, Math.max(0, (v.clip.total + 500 - v.t) / 220), v.t / 160 + .05) : 1;
     if (!Rig.draw(v.cv, v)) { v.cv.replaceWith(Object.assign(document.createElement('p'), { textContent: 'This browser cannot draw the 3D figures. The written steps still cover the whole move.', className: 'lead' })); views = views.filter(x => x !== v); break; }
@@ -86,14 +91,14 @@ const card = (id, why) => { const m = MOVES[id]; return `<a class="card" href="#
 
 /* ---------- stage: canvas, orbit, transport ---------- */
 const ICON = { play: '<svg viewBox="0 0 18 18"><path d="M3 1l13 8-13 8z"/></svg>', pause: '<svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg>', prev: '<svg viewBox="0 0 18 18"><path d="M2 1h3v16H2zM16 1v16L6 9z"/></svg>', next: '<svg viewBox="0 0 18 18"><path d="M13 1h3v16h-3zM2 1l10 8-10 8z"/></svg>' };
-const stageHTML = label => `<div class="stage"><canvas id="stage" role="img" aria-label="${label}" tabindex="0"></canvas><span class="hint">Drag to look around</span><p class="cap" aria-hidden="true"></p>
+const stageHTML = label => `<div class="stage"><canvas id="stage" role="img" aria-label="${label}" tabindex="0"></canvas><span class="hint">Drag to look around</span><span class="near"><button class="tool" id="nearer" aria-label="Closer">+</button><button class="tool" id="further" aria-label="Further away" disabled>−</button></span><p class="cap" aria-hidden="true"></p>
   <div class="scrub"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position in the animation"><span id="ticks"></span></div>
   <div class="tools"><button class="tool" id="prev" aria-label="Previous step">${ICON.prev}</button><button class="tool big" id="toggle" aria-label="Pause">${ICON.pause}</button><button class="tool" id="next" aria-label="Next step">${ICON.next}</button>
   ${[['1', 'Full'], ['.5', '½'], ['.2', '⅕']].map(([v, n]) => `<button class="tool" data-speed="${v}" aria-label="${n} speed" aria-pressed="${v === '1'}">${v === '1' ? '1×' : n + '×'}</button>`).join('')}
   <button class="tool" data-angle="0" aria-label="Reset view">Reset</button><button class="tool" data-angle="top">Above</button><button class="tool" data-angle="back">Behind</button>
   <button class="tool" id="sound" aria-pressed="false">Sound</button><button class="tool" id="mirror" aria-pressed="false">Mirror</button><button class="tool" id="solo" aria-pressed="false">Red only</button></div></div>`;
 function stage(clip, onstep) {
-  const cv = $('#stage'), scrub = $('#scrub'), v = { cv, clip, t: 0, az: clip.cam[0], el: clip.cam[1], speed: 1, play: !calm, dirty: true, sound: true };
+  const cv = $('#stage'), scrub = $('#scrub'), v = { cv, clip, t: 0, az: clip.cam[0], el: clip.cam[1], zoom: 1, near: 1, speed: 1, play: !calm, dirty: true, sound: true };
   if (!simple && MOVES[clip.id] === clip) { const far = a => Rig.frame(clip, ...clip.cam, a).d; cv.classList.add('wait'); cv.style.background = `var(--mat) url(img/${clip.id}.webp) center/auto ${100 * far(4 / 3) / far(cv.clientWidth / cv.clientHeight || 4 / 3)}% no-repeat`; } // the ready-made picture, at the size the camera will draw it, until the first frame is ready
   let step = -1; const marks = () => v.clip.keys.map((k, i) => ({ k, i })).filter(x => x.k.t);
   const setPlay = p => { v.play = p; v.dirty = true; const b = $('#toggle'); b.innerHTML = p ? ICON.pause : ICON.play; b.setAttribute('aria-label', p ? 'Pause' : 'Play'); };
@@ -105,18 +110,21 @@ function stage(clip, onstep) {
     let i = 0; const ks = v.clip.keys; while (i < ks.length - 1 && v.t >= v.clip.marks[i].c) i++; while (i < ks.length - 1 && !ks[i].t) i++; while (i && !ks[i].t) i--;
     if (i !== step) { step = i; const c = $('.cap'); if (c) c.innerHTML = onstep && ks[i].t ? `<b>${ks[i].t}</b> ${ks[i].x || ''}` : ''; onstep && onstep(i, ks[i]); } // on a phone the caption keeps the words beside the picture
   };
-  v.load = c => { v.clip = c; v.t = 0; v.az = c.cam[0]; v.el = c.cam[1]; v.to = null; step = -1; ticks(); setPlay(!calm); };
+  v.load = c => { v.clip = c; v.t = 0; v.az = c.cam[0]; v.el = c.cam[1]; v.to = null; v.poi = null; closer(1); step = -1; ticks(); setPlay(!calm); };
+  const closer = z => { v.near = Math.max(.3, Math.min(1, z)); v.dirty = true; $('#nearer').disabled = v.near <= .3; $('#further').disabled = v.near >= 1; };
+  $('#nearer').onclick = () => closer(v.near * .7); $('#further').onclick = () => closer(v.near / .7 > .95 ? 1 : v.near / .7);
+  cv.onwheel = e => { if (e.ctrlKey) { e.preventDefault(); closer(v.near * Math.exp(e.deltaY * .01)); } }; // a pinch on a trackpad arrives as ctrl and wheel; plain scrolling still scrolls the page
   scrub.oninput = () => { setPlay(false); v.t = scrub.value / 1000 * v.clip.total; };
   $('#toggle').onclick = () => setPlay(!v.play); $('#prev').onclick = () => jump(-1); $('#next').onclick = () => jump(1);
   $$('[data-speed]').forEach(b => b.onclick = () => { v.speed = +b.dataset.speed; $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (!v.play) setPlay(true); });
-  $$('[data-angle]').forEach(b => b.onclick = () => { const [az, el] = v.clip.cam; v.to = { 0: { az, el }, top: { az, el: 82 }, back: { az: az + 180, el: Math.max(el, 12) } }[b.dataset.angle]; });
+  $$('[data-angle]').forEach(b => b.onclick = () => { const [az, el] = v.clip.cam; if (b.dataset.angle === '0') closer(1); v.to = { 0: { az, el }, top: { az, el: 82 }, back: { az: az + 180, el: Math.max(el, 12) } }[b.dataset.angle]; });
   for (const f of ['mirror', 'solo']) $('#' + f).onclick = e => { v[f] = !v[f]; v.dirty = true; e.currentTarget.setAttribute('aria-pressed', v[f]); };
   const snd = $('#sound'); snd.onclick = () => Sound.toggle(); Sound.listen(() => { snd.setAttribute('aria-pressed', Sound.on && !Sound.blocked); });
-  let drag = null;
-  cv.onpointerdown = e => { drag = [e.clientX, e.clientY]; v.to = null; cv.setPointerCapture(e.pointerId); const h = $('.hint'); h && h.remove(); };
-  cv.onpointermove = e => { if (!drag) return; v.az -= (e.clientX - drag[0]) * .5 * (v.mirror ? -1 : 1); v.el = Math.max(-2, Math.min(88, v.el + (e.clientY - drag[1]) * .35)); drag = [e.clientX, e.clientY]; v.dirty = true; };
-  cv.onpointerup = cv.onpointercancel = () => drag = null;
-  cv.onkeydown = e => { const a = { ArrowLeft: () => jump(-1), ArrowRight: () => jump(1), ' ': () => setPlay(!v.play), ArrowUp: () => v.el = Math.min(88, v.el + 8), ArrowDown: () => v.el = Math.max(-2, v.el - 8) }[e.key]; if (a) { e.preventDefault(); a(); v.dirty = true; } };
+  let drag = null, pinch = 0; const fingers = new Map(), span = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
+  cv.onpointerdown = e => { fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) { pinch = span() * v.near; drag = null; } else drag = [e.clientX, e.clientY]; v.to = null; cv.setPointerCapture(e.pointerId); const h = $('.hint'); h && h.remove(); };
+  cv.onpointermove = e => { if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) return closer(pinch / span()); if (!drag) return; v.az -= (e.clientX - drag[0]) * .5 * (v.mirror ? -1 : 1); v.el = Math.max(-2, Math.min(88, v.el + (e.clientY - drag[1]) * .35)); drag = [e.clientX, e.clientY]; v.dirty = true; };
+  cv.onpointerup = cv.onpointercancel = e => { fingers.delete(e.pointerId); drag = null; };
+  cv.onkeydown = e => { const a = { ArrowLeft: () => jump(-1), ArrowRight: () => jump(1), ' ': () => setPlay(!v.play), ArrowUp: () => v.el = Math.min(88, v.el + 8), ArrowDown: () => v.el = Math.max(-2, v.el - 8), '+': () => $('#nearer').click(), '=': () => $('#nearer').click(), '-': () => $('#further').click() }[e.key]; if (a) { e.preventDefault(); a(); v.dirty = true; } };
   ticks(); setPlay(v.play); if (clip.marks) v.onframe(); views.push(v); return v; // the first step's words are there before the first frame is
 }
 
