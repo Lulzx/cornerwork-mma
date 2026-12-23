@@ -74,11 +74,11 @@ const card = (id, why) => { const m = MOVES[id]; return `<a class="card" href="#
 
 /* ---------- stage: canvas, orbit, transport ---------- */
 const ICON = { play: '<svg viewBox="0 0 18 18"><path d="M3 1l13 8-13 8z"/></svg>', pause: '<svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg>', prev: '<svg viewBox="0 0 18 18"><path d="M2 1h3v16H2zM16 1v16L6 9z"/></svg>', next: '<svg viewBox="0 0 18 18"><path d="M13 1h3v16h-3zM2 1l10 8-10 8z"/></svg>' };
-const stageHTML = label => `<div class="stage"><canvas id="stage" role="img" aria-label="${label}" tabindex="0"></canvas><span class="hint">Drag to look around</span>
+const stageHTML = label => `<div class="stage"><canvas id="stage" role="img" aria-label="${label}" tabindex="0"></canvas><span class="hint">Drag to look around</span><p class="cap" aria-hidden="true"></p>
   <div class="scrub"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position in the animation"><span id="ticks"></span></div>
   <div class="tools"><button class="tool" id="prev" aria-label="Previous step">${ICON.prev}</button><button class="tool big" id="toggle" aria-label="Pause">${ICON.pause}</button><button class="tool" id="next" aria-label="Next step">${ICON.next}</button>
   ${[['1', 'Full'], ['.5', '½'], ['.2', '⅕']].map(([v, n]) => `<button class="tool" data-speed="${v}" aria-label="${n} speed" aria-pressed="${v === '1'}">${v === '1' ? '1×' : n + '×'}</button>`).join('')}
-  <button class="tool" data-angle="0">Reset view</button><button class="tool" data-angle="top">Above</button><button class="tool" data-angle="back">Behind</button>
+  <button class="tool" data-angle="0" aria-label="Reset view">Reset</button><button class="tool" data-angle="top">Above</button><button class="tool" data-angle="back">Behind</button>
   <button class="tool" id="sound" aria-pressed="false">Sound</button><button class="tool" id="mirror" aria-pressed="false">Mirror</button><button class="tool" id="solo" aria-pressed="false">Red only</button></div></div>`;
 function stage(clip, onstep) {
   const cv = $('#stage'), scrub = $('#scrub'), v = { cv, clip, t: 0, az: clip.cam[0], el: clip.cam[1], speed: 1, play: !calm, dirty: true, sound: true };
@@ -90,7 +90,7 @@ function stage(clip, onstep) {
   v.onframe = () => {
     if (document.activeElement !== scrub || v.play) scrub.value = Math.min(1000, v.t / v.clip.total * 1000);
     let i = 0; const ks = v.clip.keys; while (i < ks.length - 1 && v.t >= v.clip.marks[i].c) i++; while (i < ks.length - 1 && !ks[i].t) i++; while (i && !ks[i].t) i--;
-    if (i !== step) { step = i; onstep && onstep(i, ks[i]); }
+    if (i !== step) { step = i; const c = $('.cap'); if (c) c.innerHTML = onstep && ks[i].t ? `<b>${ks[i].t}</b> ${ks[i].x || ''}` : ''; onstep && onstep(i, ks[i]); } // on a phone the caption keeps the words beside the picture
   };
   v.load = c => { v.clip = c; v.t = 0; v.az = c.cam[0]; v.el = c.cam[1]; v.to = null; step = -1; ticks(); setPlay(!calm); };
   scrub.oninput = () => { setPlay(false); v.t = scrub.value / 1000 * v.clip.total; };
@@ -168,7 +168,7 @@ function detail(m) {
   <section class="band blue"><div class="head"><h2>${pos ? 'What to watch for' : 'What beats it'}</h2><p>Blue’s best answers. Open one to see it from the other side.</p></div><div class="grid">${m.ctr.map(([id, why]) => card(id, why)).join('')}</div></section>
   <section class="band"><div class="head"><h2>Where to go next</h2><p>${pos ? 'Moves that start here or flow from it.' : 'What tends to open up straight after.'}</p></div><div class="grid">${m.next.filter(id => id !== m.id).map(id => card(id)).join('')}</div></section>`;
   const v = stage(m, i => $$('.steps button').forEach(b => +b.dataset.i === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current')));
-  $$('.steps button').forEach(b => b.onclick = () => v.go(+b.dataset.i));
+  $$('.steps button').forEach(b => b.onclick = () => { v.go(+b.dataset.i); if (innerWidth <= 900) $('.stage').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); });
   const btn = $('#learn'), txt = () => { const on = learned.has(m.id); btn.textContent = on ? 'Learned. Undo?' : 'Mark as learned'; btn.classList.toggle('solid', !on); }; txt();
   btn.onclick = () => { learned.has(m.id) ? learned.delete(m.id) : learned.add(m.id); keep(); txt(); };
 }
