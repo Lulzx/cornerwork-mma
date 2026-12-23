@@ -588,12 +588,22 @@ const Rig = (() => {
     }
     tempo(LA, clip, 'a'); tempo(LB, clip, 'b'); spare(LA); spare(LB); land(LA, clip, 'a'); land(LB, clip, 'b');
     for (const [L, to] of [[LA, film.A], [LB, film.B]]) L.forEach((J, i) => { ankle(J, 'l'); ankle(J, 'r'); names.forEach((k, q) => to.set(J[k], i * F + q * 3)); });
-    if (clip.tap) tapOut(clip, film);
+    if (clip.p !== 'submission') stay(clip, film); if (clip.tap) tapOut(clip, film);
     clip.film = film; clip.fix = true; clip.work = clip.poles = clip.turns = null;
   }
   /* The end of a submission: blue's free hand opens and taps three times, then red lets go.
      clip.tap = [hand, what it taps: 'mat' or two of red's joints, distance from that line to the fist when the palm is flat on it]. Times are ms after the lock is on. */
   const TAP = { from: 100, at: [23, 35, 47].map(f => f * 1000 / HZ), free: 900, loose: 480, ease: .36, high: .13 };
+  // Nobody moves before they are hit: hold the struck fighter still until the blow is `give` frames away, then play the same motion fast enough to be in place as it lands
+  const SKULL = ['head', 'hf', 'hu', 'face', 'chin', 'occ', 'earl', 'earr']; // the head alone, whipping on the neck
+  function stay(clip, film) {
+    const { names, F } = film; clip.keys.forEach((k, q) => {
+      if (!k.hit || !k.give) return; const [D, part = 1, only] = k.give; const f = k.hit[0] === 'a' ? film.A : film.B, b = clip.marks[q].b * HZ / 1000, L = Math.min(16, Math.floor(b - clip.marks[q].a * HZ / 1000) + 1); if (L <= D) return;
+      const from = Math.ceil(b - L), keep = f.slice((from - 1) * F, (Math.ceil(b) + 1) * F), at = i => keep.subarray((i - from + 1) * F, (i - from + 2) * F), s0 = D / L;
+      for (let i = from; i < b; i++) { const u = Math.min(1, (b - i) / D), r = b - L * (u * (1 - u) * (1 - u) * s0 + u * u * (3 - 2 * u)) * part - (b - i) * (1 - part), a = Math.floor(r); const v = r - a < 1e-3 ? at(a) : mix(names, at(a), at(a + 1), r - a); if (!only) { f.set(v, i * F); continue; }
+        const c = names.indexOf('neck') * 3, now = at(i); for (const j of SKULL) { const o = names.indexOf(j) * 3; if (o < 0) continue; const own = j[0] === 'h' && j !== 'head'; for (let x = 0; x < 3; x++) f[i * F + o + x] = v[o + x] + (own ? 0 : now[c + x] - v[c + x]); } }
+    });
+  }
   function tapOut(clip, film) {
     const { n, names, F, A, B } = film, last = clip.marks[clip.marks.length - 1], col = j => names.indexOf(j) * 3, get = (f, i, j) => { const o = i * F + col(j); return [f[o], f[o + 1], f[o + 2]]; }, at = ms => Math.round((last.b + ms) * HZ / 1000);
     // letting go: the last part of the squeeze, run backwards
