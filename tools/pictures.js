@@ -6,7 +6,10 @@ const fs = require('fs'), path = require('path'), root = path.join(__dirname, '.
 const source = ['rig', 'moves', 'body', 'body-data'].map(f => fs.readFileSync(path.join(root, 'js', f + '.js'))).join('');
 const stamp = require('crypto').createHash('sha256').update(source).digest('hex').slice(0, 16);
 
+const EMPTY = 2500; // bytes: a picture with no fighters in it is under 1,000, the smallest real one is several thousand
 if (process.argv[2] === '--check') {
+  const blank = fs.readdirSync(path.join(root, 'img')).filter(f => f.endsWith('.webp') && fs.statSync(path.join(root, 'img', f)).size < EMPTY);
+  if (blank.length) { console.log('FAIL blank pictures: ' + blank.join(', ')); process.exit(1); }
   const ok = fs.existsSync(note) && fs.readFileSync(note, 'utf8') === stamp;
   console.log(ok ? 'ok   pictures are up to date' : 'FAIL pictures are out of date: run node tools/pictures.js');
   process.exit(ok ? 0 : 1);
@@ -32,6 +35,8 @@ if (process.argv[2] === '--check') {
     return out;
   });
   await b.close();
+  const blank = made.filter(([, d]) => d.length < EMPTY).map(([n]) => n); // the browser can lose its graphics connection and draw nothing
+  if (blank.length) { console.log('FAIL nothing written, these came out blank: ' + blank.join(', ') + '. Run it again.'); process.exit(1); }
   let kb = 0;
   for (const [n, d] of made) { fs.writeFileSync(path.join(root, 'img', n + '.webp'), Buffer.from(d)); kb += d.length / 1024; }
   fs.writeFileSync(note, stamp);

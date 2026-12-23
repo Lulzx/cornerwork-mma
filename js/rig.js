@@ -305,9 +305,13 @@ const Rig = (() => {
     };
   }
 
-  function init() {
-    if (!ok || !(T = window.THREE)) return ok = false;
-    try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false }); } catch (e) { ok = false; return false; }
+  // Setting up takes a second or more on a slow phone, so it can be done a few milliseconds at a time with warm(); drawing before that finishes it in one go.
+  let work = null, set = false;
+  function warm(ms) { if (set || !ok) return true; work = work || setUp(); const end = performance.now() + ms; do { const r = work.next(); if (r.done) { set = true; ok = r.value; return true; } } while (performance.now() < end); return false; }
+  const init = () => warm(Infinity) && ok;
+  function* setUp() {
+    if (!ok || !(T = window.THREE)) return false;
+    try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false }); } catch (e) { return false; }
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.setPixelRatio(1);
     const real = !/figures=simple/.test(location.search) && window.FIGURE !== 'mannequin' && typeof Body !== 'undefined' && !!Body, tone = h => { const c = new T.Color(h); return real ? c.convertSRGBToLinear() : c; };
     if (real) { renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = .95; }
@@ -334,7 +338,7 @@ const Rig = (() => {
       const room = new T.Scene(), glow = (x, y, z, w, h, d, c, e) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(e), side: T.DoubleSide })); m.position.set(x, y, z); room.add(m); }; // a studio for the skin to reflect
       glow(0, 0, 0, 20, 12, 20, 0x8a7a66, .42); glow(0, -5.8, 0, 19, .2, 19, 0xffc060, .5); glow(-4, 5.5, 4, 6, .2, 5, 0xffffff, 7); glow(8, 2, -5, .2, 5, 4, 0xbcd4ff, 5); glow(-9, 1, -4, .2, 4, 3, 0xffffff, 3);
       const pm = new T.PMREMGenerator(renderer), env = pm.fromScene(room, .04).texture;
-      figs = { a: Body.make(T, scene, look.a, env), b: Body.make(T, scene, look.b, env) };
+      yield; const a = yield* Body.make.steps(T, scene, look.a, env); yield; const b = yield* Body.make.steps(T, scene, look.b, env); figs = { a, b }; yield;
     } else figs = { a: makeFigure(look.a), b: makeFigure(look.b) };
     // the mark of a blow: rays around the point of contact, open in the middle so the contact itself can be seen
     const rays = fat => Array.from({ length: 9 }, (_, i) => { const a = i / 9 * Math.PI * 2, c = Math.cos(a), n = Math.sin(a), long = i % 2 ? .235 : .285, sp = new T.Shape(); [[.135 - fat, 0], [.185, .015 + fat], [long + fat * 2, 0], [.185, -.015 - fat]].forEach(([r, w], q) => sp[q ? 'lineTo' : 'moveTo'](c * r - n * w, n * r + c * w)); return sp; });
@@ -817,7 +821,7 @@ const Rig = (() => {
 
   // Draw one view into a 2D canvas. view: {clip, t, clock, az, el, zoom, solo, mirror, floor, shift, alpha}
   function draw(cv, view) {
-    if (!renderer && !init()) return false;
+    if (!set && !init()) return false; if (!ok) return false;
     const w = cv.width, h = cv.height; if (!w || !h) return true;
     const cur = renderer.getSize(new T.Vector2()); if (cur.x !== w || cur.y !== h) renderer.setSize(w, h, false);
     const { A, B, s } = (view.clip.fix ? state : posed)(view.clip, view.t, view.clock || 0);
@@ -857,5 +861,5 @@ const Rig = (() => {
     g.globalAlpha = view.alpha === undefined ? 1 : view.alpha; g.drawImage(renderer.domElement, 0, 0, w, h); g.globalAlpha = 1;
     return true;
   }
-  return { draw, frame, state, posed, overlap, prepare, sample, timing, join, TAP, V, ready: () => ok };
+  return { draw, warm, frame, state, posed, overlap, prepare, sample, timing, join, TAP, V, ready: () => ok };
 })();

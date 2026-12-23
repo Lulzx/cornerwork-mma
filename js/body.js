@@ -161,8 +161,9 @@ const Body = (() => {
     const tash = Math.min(157.55 - y - Math.max(0, .5 - ax) * .5 - Math.max(0, ax - 1.5) * .5, y - 156.2, 3.5 - ax, z - 8), side = Math.min(3.5 - ax, ax - 2.35, 156.5 - y, y - 153, z - 8); return [hair, beard, Math.max(tash, side)];
   }
 
-  function make(T, scene, c, env) {
-    const S = fine(), count = S.P.length / 3, flat = S.P, base = flat.slice(), sizeOf = (x, k) => new T.BufferAttribute(x, k);
+  // A fighter is built in short steps, handing back control at every `yield`, so a slow phone can keep scrolling meanwhile. make() does it all at once.
+  function* steps(T, scene, c, env) {
+    const S = fine(); yield; const count = S.P.length / 3, flat = S.P, base = flat.slice(), sizeOf = (x, k) => new T.BufferAttribute(x, k);
     /* Arms and legs are brought to a girth measured every tenth of the way along the bone, so a limb narrows and swells smoothly
        through its joints. Each slice is scaled about its own middle. was: the mesh as supplied; now: the girth wanted, in cm. */
     const LIMBS = [
@@ -184,6 +185,7 @@ const Body = (() => {
       base[a] += Math.sign(x) * m[0] * .01; base[a + 1] += m[1] * .01; base[a + 2] += m[2] * .01;
     };
     for (let i = 0; i < count; i++) {
+      if (i % 1500 === 1499) yield;
       const a = i * 3, x = flat[a] * 100, y = flat[a + 1] * 100, z = flat[a + 2] * 100, ax = Math.abs(x), bell = (m, w) => Math.exp(-(((y - m) / w) ** 2));
       if (y > 84 && y < 147 && ax < 18.5) { // fighting shape: narrow waist, flat stomach, wide back and chest
         const t = clamp01((y - 84) / 8), w = bell(108, 13) * t, ch = bell(132, 8);
@@ -194,8 +196,8 @@ const Body = (() => {
       if (y < 148 || ax > 12) continue;
       sculpt(c, base, a, x, y, z, ax);
     }
-    const normals = vertexNormals(base, S.I), closed = vertexNormals(base.map((v, i) => v + S.G[i]), S.I).map((v, i) => v - normals[i]), g = new T.BufferGeometry(), za = new Float32Array(count * 3), zb = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) { za.set(S.Z.subarray(i * 4, i * 4 + 3), i * 3); zb.set(growth(c, flat[i * 3] * 100, flat[i * 3 + 1] * 100, flat[i * 3 + 2] * 100), i * 3); }
+    yield; const normals = vertexNormals(base, S.I); yield; const closed = vertexNormals(base.map((v, i) => v + S.G[i]), S.I).map((v, i) => v - normals[i]), g = new T.BufferGeometry(), za = new Float32Array(count * 3), zb = new Float32Array(count * 3);
+    yield; for (let i = 0; i < count; i++) { if (i % 3000 === 2999) yield; za.set(S.Z.subarray(i * 4, i * 4 + 3), i * 3); zb.set(growth(c, flat[i * 3] * 100, flat[i * 3 + 1] * 100, flat[i * 3 + 2] * 100), i * 3); }
     const fill = q => { q.setAttribute('position', sizeOf(base, 3)); q.setAttribute('normal', sizeOf(normals, 3)); q.setAttribute('rest', sizeOf(flat, 3)); q.setAttribute('shut', sizeOf(S.G, 3)); q.setAttribute('shutn', sizeOf(closed, 3)); q.setAttribute('za', sizeOf(za, 3)); q.setAttribute('zb', sizeOf(zb, 3)); q.setAttribute('bi', sizeOf(S.B, 4)); q.setAttribute('bw', sizeOf(S.W, 4)); return q; };
     fill(g).setIndex(sizeOf(S.I, 1));
 
@@ -261,7 +263,7 @@ const Body = (() => {
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(rough,.08,1.);').replace('#include <normal_fragment_maps>', 'normal=bump(normal,h);').replace('#include <lights_fragment_end>', GLOW));
 
     /* ---------- shorts: cut as their own garment, a tube at the waist that splits into two legs ---------- */
-    const cloth = (() => {
+    yield; const cloth = yield* (function* () {
       const NP = 64, HALF = NP / 2, SEAM = 9, NL = HALF + 1 + SEAM, RP = 9, RL = 13, WAIST = 98.6, FORK = 81, HEM = c.hem, P = [], tether = [], id = [], legs = [[], []];
       // how far the body reaches from a centre line in a given direction, so the cloth starts just clear of it
       const hips = []; for (let j = 0; j < count; j++) { const x = base[j * 3] * 100, y = base[j * 3 + 1] * 100, z = base[j * 3 + 2] * 100; if (y <= 112 && y >= 40 && Math.abs(x) <= 24) hips.push([x, y, z, j]); } // the only skin the shorts can touch
@@ -269,29 +271,29 @@ const Body = (() => {
       const reach = (cx, cz, y, dirs, side) => { const ring = []; for (const [X, Yy, Z] of hips) { if (Math.abs(Yy - y) > 1.8 || Math.abs(X) > 23 || side && X * side < .2) continue; const u = X - cx, w = Z - cz, l = Math.hypot(u, w); if (l > .5) ring.push([u, w, l]); }
         return dirs.map(([dx, dz]) => { let best = 0; for (const [u, w, l] of ring) if (l > best && (u * dx + w * dz) / l > .965) best = l; return best || 8; }); };
       const add = (x, y, z, t) => { P.push(x, y, z); tether.push(t); return P.length / 3 - 1; };
-      for (let q = 0; q < RP; q++) { const v = q / (RP - 1), y = WAIST + (FORK - WAIST) * v, row = []; const raw = reach(0, -.5, y, Array.from({ length: NP }, (_, k) => { const a = k / NP * Math.PI * 2; return [Math.sin(a), Math.cos(a)]; }), 0);
+      for (let q = 0; q < RP; q++) { if (q % 3 === 2) yield; const v = q / (RP - 1), y = WAIST + (FORK - WAIST) * v, row = []; const raw = reach(0, -.5, y, Array.from({ length: NP }, (_, k) => { const a = k / NP * Math.PI * 2; return [Math.sin(a), Math.cos(a)]; }), 0);
         for (let k = 0; k < NP; k++) { const a = k / NP * Math.PI * 2, m = (raw[k] * 2 + raw[(k + 1) % NP] + raw[(k + NP - 1) % NP]) / 4, R = Math.max(m, raw[k] - .15) + .22 + .45 * v; row.push(add(Math.sin(a) * R, y, Math.cos(a) * R - .5, .1 + .4 * v * v)); } id.push(row); }
       const last = id[RP - 1], fz = P[last[0] * 3 + 2], bz = P[last[HALF] * 3 + 2], under = []; // the seam that runs between the legs
       for (let k = 1; k <= SEAM; k++) { const t = k / (SEAM + 1); under.push(add(0, FORK - 9.2 * Math.sin(Math.PI * t) ** .6, bz + (fz - bz) * t, .4)); }
-      [1, -1].forEach((g, L) => {
+      for (const [g, L] of [[1, 0], [-1, 1]]) {
         const top = Array.from({ length: HALF + 1 }, (_, k) => last[g > 0 ? k : (NP - k) % NP]).concat(under); legs[L].push(top);
-        for (let q = 1; q <= RL; q++) { const v = q / RL, y = FORK + (HEM - FORK) * v, h = V.mul(R[(g > 0 ? 'l' : 'r') + '_upleg'], 100), kn = V.mul(R[(g > 0 ? 'l' : 'r') + '_lowleg'], 100), t = (h[1] - y) / (h[1] - kn[1]), cx = h[0] + (kn[0] - h[0]) * t, cz = h[2] + (kn[2] - h[2]) * t - .6, row = [], mix = step01(0, .5, v), ray = reach(cx, cz, y, Array.from({ length: NL }, (_, k) => { const a = (-52 + k * 360 / NL) * Math.PI / 180; return [Math.sin(a) * g, Math.cos(a)]; }), g), leg = ray.map((v, k) => (v * 2 + ray[(k + 1) % NL] + ray[(k + NL - 1) % NL]) / 4);
+        for (let q = 1; q <= RL; q++) { if (q % 4 === 0) yield; const v = q / RL, y = FORK + (HEM - FORK) * v, h = V.mul(R[(g > 0 ? 'l' : 'r') + '_upleg'], 100), kn = V.mul(R[(g > 0 ? 'l' : 'r') + '_lowleg'], 100), t = (h[1] - y) / (h[1] - kn[1]), cx = h[0] + (kn[0] - h[0]) * t, cz = h[2] + (kn[2] - h[2]) * t - .6, row = [], mix = step01(0, .5, v), ray = reach(cx, cz, y, Array.from({ length: NL }, (_, k) => { const a = (-52 + k * 360 / NL) * Math.PI / 180; return [Math.sin(a) * g, Math.cos(a)]; }), g), leg = ray.map((v, k) => (v * 2 + ray[(k + 1) % NL] + ray[(k + NL - 1) % NL]) / 4);
           for (let k = 0; k < NL; k++) { const a = (-52 + k * 360 / NL) * Math.PI / 180, dx = Math.sin(a) * g, dz = Math.cos(a), R0 = leg[k] + .55 + 1.15 * v * v, i0 = top[k] * 3, X = cx + dx * R0, Z = cz + dz * R0, drop = k > HALF ? P[i0 + 1] - FORK : 0; let xx = P[i0] + (X - P[i0]) * mix; if (xx * g < .5) xx = g * .5; row.push(add(xx, y + drop * (1 - v), P[i0 + 2] + (Z - P[i0 + 2]) * mix, .4 + 1.7 * v ** 1.5)); }
           legs[L].push(row); }
-      });
+      }
       const n = P.length / 3, idx = [], links = [], order = () => links.sort((a, b) => b[2] - a[2]).findIndex(l => l[2] < .3), link = (a, b, k) => { if (a !== b) links.push([a, b, k]); };
       const sheet = (rows, wide, flip) => { for (let q = 0; q < rows.length; q++) for (let k = 0; k < wide; k++) { const a = rows[q][k], b = rows[q][(k + 1) % wide]; link(a, b, 1); if (rows[q][(k + 2) % wide] !== undefined) link(a, rows[q][(k + 2) % wide], .12); if (q + 2 < rows.length) link(a, rows[q + 2][k], .12); if (q + 1 < rows.length) { const d = rows[q + 1][k], e = rows[q + 1][(k + 1) % wide]; link(a, d, 1); link(a, e, .35); link(b, d, .35); if (flip) idx.push(a, b, d, b, e, d); else idx.push(a, d, b, b, d, e); } } };
       sheet(id, NP, false); sheet(legs[0], NL, false); sheet(legs[1], NL, true);
       const main = order(); // structural threads first, bending threads last
       // each point follows the skin nearest to it
-      const Bi = new Uint8Array(n * 4), Bw = new Float32Array(n * 4), bind = new Float32Array(n * 32); for (let i = 0; i < n; i++) { const p = P.slice(i * 3, i * 3 + 3), g = Math.abs(p[0]) < .6 ? 0 : Math.sign(p[0]), near = []; let far = Infinity; const [px, py, pz] = p; for (let h = 0; h < hx.length; h++) { const e = hy[h] - py; if (e * e >= far || g && hx[h] * g < -.3) continue; const u = hx[h] - px, w = hz[h] - pz, d = u * u + e * e + w * w; if (d >= far) continue; let q = near.length; while (q && near[q - 1][0] > d) q--; near.splice(q, 0, [d, hips[h][3]]); if (near.length > 14) near.pop(); if (near.length === 14) far = near[13][0]; }
+      const Bi = new Uint8Array(n * 4), Bw = new Float32Array(n * 4), bind = new Float32Array(n * 32); for (let i = 0; i < n; i++) { if (i % 150 === 0) yield; const p = P.slice(i * 3, i * 3 + 3), g = Math.abs(p[0]) < .6 ? 0 : Math.sign(p[0]), near = []; let far = Infinity; const [px, py, pz] = p; for (let h = 0; h < hx.length; h++) { const e = hy[h] - py; if (e * e >= far || g && hx[h] * g < -.3) continue; const u = hx[h] - px, w = hz[h] - pz, d = u * u + e * e + w * w; if (d >= far) continue; let q = near.length; while (q && near[q - 1][0] > d) q--; near.splice(q, 0, [d, hips[h][3]]); if (near.length > 14) near.pop(); if (near.length === 14) far = near[13][0]; }
         const w = new Map(); for (const [d, j] of near) for (let k = 0; k < 4; k++) { const v = S.W[j * 4 + k] / (d + 3); if (v) w.set(S.B[j * 4 + k], (w.get(S.B[j * 4 + k]) || 0) + v); } let sum = 0; for (const v of w.values()) sum += v; for (const [b, v] of w) bind[i * 32 + b] = v / sum; }
       const near = Array.from({ length: n }, () => []); for (const [a, b, k] of links) if (k === 1) { near[a].push(b); near[b].push(a); }
-      for (let it = 0; it < 7; it++) { const was = bind.slice(); for (let i = 0; i < n; i++) for (let b = 0; b < 32; b++) { let v = 0; for (const j of near[i]) v += was[j * 32 + b]; bind[i * 32 + b] = was[i * 32 + b] * .4 + v / near[i].length * .6; } } // even pull along the weave, so no corner is dragged off on its own
+      for (let it = 0; it < 7; it++) { yield; const was = bind.slice(); for (let i = 0; i < n; i++) for (let b = 0; b < 32; b++) { let v = 0; for (const j of near[i]) v += was[j * 32 + b]; bind[i * 32 + b] = was[i * 32 + b] * .4 + v / near[i].length * .6; } } // even pull along the weave, so no corner is dragged off on its own
       // each leg of the shorts belongs to its own thigh: nothing from the other leg, and less of the pelvis the further down it goes
       legs.forEach((rows, L) => rows.forEach((row, q) => { if (q) for (const i of row) { const o = i * 32, mine = L ? 23 : 12, other = L ? 12 : 23, k = step01(0, .42, q / RL); let own = 0, rest = 0; for (let b = 0; b < 3; b++) { bind[o] += bind[o + other + b]; bind[o + other + b] = 0; own += bind[o + mine + b]; } for (let b = 0; b < 12; b++) { rest += bind[o + b] * k; bind[o + b] *= 1 - k; } if (own > 1e-4) for (let b = 0; b < 3; b++) bind[o + mine + b] *= 1 + rest / own; else bind[o + mine] += rest; } }));
       for (let i = 0; i < n; i++) { const top = Array.from(bind.subarray(i * 32, i * 32 + 32), (v, b) => [b, v]).sort((a, b) => b[1] - a[1]).slice(0, 4), sum = top.reduce((a, b) => a + b[1], 0); top.forEach(([b, v], k) => { Bi[i * 4 + k] = b; Bw[i * 4 + k] = v / sum; }); }
-      const rest = Float32Array.from(P, v => v / 100), nrm = vertexNormals(rest, idx), len = Float32Array.from(links, ([a, b]) => Math.hypot(rest[a * 3] - rest[b * 3], rest[a * 3 + 1] - rest[b * 3 + 1], rest[a * 3 + 2] - rest[b * 3 + 2])), slack = Float32Array.from(tether, v => v / 100);
+      yield; const rest = Float32Array.from(P, v => v / 100), nrm = vertexNormals(rest, idx), len = Float32Array.from(links, ([a, b]) => Math.hypot(rest[a * 3] - rest[b * 3], rest[a * 3 + 1] - rest[b * 3 + 1], rest[a * 3 + 2] - rest[b * 3 + 2])), slack = Float32Array.from(tether, v => v / 100);
       const geo = new T.BufferGeometry(), pos = new T.BufferAttribute(new Float32Array(n * 3), 3), nor = new T.BufferAttribute(new Float32Array(n * 3), 3); pos.usage = nor.usage = T.DynamicDrawUsage; geo.setAttribute('position', pos); geo.setAttribute('normal', nor); geo.setAttribute('rest', sizeOf(rest, 3)); geo.setIndex(sizeOf(Uint16Array.from(idx), 1));
       const goal = new Float32Array(n * 3), gn = new Float32Array(n * 3), pull = new Float32Array(n * 3), states = new WeakMap(), stiff = Float32Array.from(links, l => l[2] * .5), la = Uint16Array.from(links, l => l[0]), lb = Uint16Array.from(links, l => l[1]);
       const aim = () => { for (let i = 0; i < n; i++) { const a = i * 3; let x = 0, y = 0, z = 0, u = 0, v = 0, w = 0; for (let k = 0; k < 4; k++) { const b = Bw[i * 4 + k]; if (!b) continue; const m = Bi[i * 4 + k] * 12; x += b * (M[m] * rest[a] + M[m + 1] * rest[a + 1] + M[m + 2] * rest[a + 2] + M[m + 3]); y += b * (M[m + 4] * rest[a] + M[m + 5] * rest[a + 1] + M[m + 6] * rest[a + 2] + M[m + 7]); z += b * (M[m + 8] * rest[a] + M[m + 9] * rest[a + 1] + M[m + 10] * rest[a + 2] + M[m + 11]); u += b * (M[m] * nrm[a] + M[m + 1] * nrm[a + 1] + M[m + 2] * nrm[a + 2]); v += b * (M[m + 4] * nrm[a] + M[m + 5] * nrm[a + 1] + M[m + 6] * nrm[a + 2]); w += b * (M[m + 8] * nrm[a] + M[m + 9] * nrm[a + 1] + M[m + 10] * nrm[a + 2]); }
@@ -312,14 +314,14 @@ const Body = (() => {
           const l = Math.sqrt(x * x + y * y + z * z), k = l > m ? m / l : 1; X[a] = gx + x * k; X[a + 1] = gy + y * k; X[a + 2] = gz + z * k; } }
         for (let i = 0; i < n * 3; i++) V0[i] = Math.max(-6, Math.min(6, (X[i] - pull[i]) / h));
       };
-      return { geo, run(view, dt, J, opp) {
+      return { geo, run(view, dt, J, opp, playing) {
         aim(); meet(J, opp); let st = states.get(view); const h = 1 / 120;
-        if (!st || dt > .15 || Math.hypot(goal[0] - st.from[0], goal[1] - st.from[1], goal[2] - st.from[2]) > .5) { st = { X: goal.slice(), V: new Float32Array(n * 3), from: goal.slice() }; states.set(view, st); for (let q = 0; q < 26; q++) step(st.X, st.V, h, goal, 1); st.V.fill(0); }
-        else if (dt > 0) { const k = Math.min(8, Math.max(1, Math.round(dt * 75))); for (let q = 1; q <= k; q++) step(st.X, st.V, dt / k, st.from, q / k); st.from.set(goal); }
+        if (!st || dt > .15 || Math.hypot(goal[0] - st.from[0], goal[1] - st.from[1], goal[2] - st.from[2]) > .5) { st = { X: goal.slice(), V: new Float32Array(n * 3), from: goal.slice() }; states.set(view, st); const now = playing ? 4 : 26; for (let q = 0; q < now; q++) step(st.X, st.V, h, goal, 1); st.V.fill(0); st.owe = 26 - now; } // the shorts settle on the body: at once for a still picture, over the first few frames when playing
+        else if (dt > 0) { const k = Math.min(8, Math.max(1, Math.round(dt * 75))); for (let q = 1; q <= k; q++) step(st.X, st.V, dt / k, st.from, q / k); st.from.set(goal); for (let q = 0; q < 2 && st.owe > 0; q++, st.owe--) step(st.X, st.V, h, goal, 1); }
         const Y = pos.array; Y.set(st.X); for (let i = NP; i < n; i++) { const N = near[i], a = i * 3, k = .5 / N.length; for (let c = 0; c < 3; c++) { let v = 0; for (const j of N) v += st.X[j * 3 + c]; Y[a + c] = st.X[a + c] * .5 + v * k; } } // no single thread stands proud
         nor.array.set(vertexNormals(Y, idx)); pos.needsUpdate = nor.needsUpdate = true;
       } };
-    })();
+    })(); yield;
     // tuck the skin in under the shorts so it never shows through
     for (let i = 0; i < count; i++) { const a = i * 3, y = flat[a + 1] * 100, t = Math.abs(flat[a]) < .23 ? step01(c.hem - 2, c.hem + 2, y) * step01(97.8, 95.5, y) : 0; if (t) for (let k = 0; k < 3; k++) base[a + k] -= normals[a + k] * .013 * t; }
     const clothMat = new T.MeshStandardMaterial({ roughness: .7, metalness: 0, side: T.DoubleSide, envMap: env, envMapIntensity: .5 });
@@ -340,12 +342,13 @@ const Body = (() => {
         vec4 diffuseColor=vec4(k,opacity);`).replace('#include <roughnessmap_fragment>', 'float roughnessFactor=rough;').replace('#include <normal_fragment_maps>', 'normal=bump(normal,h);'); }; clothMat.customProgramCacheKey = () => 'shorts';
 
     /* ---------- hair: every strand is a thin tapering ribbon rooted in the skin ---------- */
-    const hairs = (() => {
+    yield; const hairs = yield* (function* () {
       let seed = 11; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647, light = Math.min(innerWidth, innerHeight) < 600 ? .5 : 1, out = { root: [], dir: [], curl: [], dat: [], tint: [], nrm: [], bi: [], bw: [], idx: [] };
-      const grow = (keep, want, style, least = 0) => { // scatter strands over the triangles that pass, in proportion to their area
+      const grow = function* (keep, want, style, least = 0) { // scatter strands over the triangles that pass, in proportion to their area
         const tri = [], cum = []; let area = 0;
         for (let t = 0; t < S.I.length; t += 3) { const v = [S.I[t] * 3, S.I[t + 1] * 3, S.I[t + 2] * 3]; if (!v.every(i => keep(Math.abs(flat[i]) * 100, flat[i + 1] * 100, flat[i + 2] * 100))) continue; const p = v.map(i => [base[i], base[i + 1], base[i + 2]]); area += V.len(V.cross(V.sub(p[1], p[0]), V.sub(p[2], p[0]))); tri.push(t); cum.push(area); }
-        for (let s = 0; s < want * light; s++) {
+        yield; for (let s = 0; s < want * light; s++) {
+          if (s % 400 === 399) yield;
           const r = rnd() * area; let lo = 0, hi = cum.length - 1; while (lo < hi) { const m = lo + hi >> 1; if (cum[m] < r) lo = m + 1; else hi = m; }
           let u = rnd(), v = rnd(); if (u + v > 1) { u = 1 - u; v = 1 - v; } const w = [1 - u - v, u, v], ids = [S.I[tri[lo]], S.I[tri[lo] + 1], S.I[tri[lo] + 2]], mixed = (A, k) => { const o = Array(k).fill(0); ids.forEach((i, j) => { for (let q = 0; q < k; q++) o[q] += A[i * k + q] * w[j]; }); return o; };
           const f = mixed(flat, 3).map(x => x * 100), st = style(Math.abs(f[0]), f[1], f[2], Math.sign(f[0]) || 1); if (!st || st.p < least || rnd() > st.p) continue;
@@ -355,16 +358,16 @@ const Body = (() => {
         }
       };
       const head = (ax, y) => y > 148 && ax < 12, soft = v => step01(-.3, .45, v), lipAt = (ax, y) => 1 - Math.hypot(ax / 2.6, (y - 155.62) / .95), g = c.grow, field = (ax, y, z) => growth(c, ax, y, z);
-      grow((ax, y, z) => head(ax, y) && y > 156 && field(ax, y, z)[0] > -1.6, c.crop ? 38000 : 26000, (ax, y, z, sx) => { // scalp
+      yield* grow((ax, y, z) => head(ax, y) && y > 156 && field(ax, y, z)[0] > -1.6, c.crop ? 38000 : 26000, (ax, y, z, sx) => { // scalp
         const p = soft(field(ax, y, z)[0]); if (p < .02) return null; const top = step01(165.5, 169.5, y);
         if (c.crop) return { p, len: .3 + .42 * top, up: .5, lie: [sx * .15, -.45 + .3 * top, .55 * top], mess: .3, wide: 1.15 };
         const fore = step01(-6, 3, z), long = step01(167.4, 169.8, y) * step01(7.4, 5, ax), fade = step01(158, 166.5, y + Math.max(0, -z) * .25); return { p: p * (.35 + .65 * fade), len: .16 + .4 * fade + long * (.55 + 1.35 * fore), up: .55 + .25 * long * step01(4, 9, z), lie: [.22 * long, -.4 * (1 - long), -.95 * long - .1], fall: [0, -.55 * long, -.3 * long], mess: .22 + .12 * long, wide: .85 }; });
-      grow((ax, y, z) => { if (!head(ax, y) || y > 163 || z < 1) return false; const v = field(ax, y, z); return Math.max(v[1], v[2]) > -1.4; }, 20000, (ax, y, z, sx) => { // beard and moustache
+      yield* grow((ax, y, z) => { if (!head(ax, y) || y > 163 || z < 1) return false; const v = field(ax, y, z); return Math.max(v[1], v[2]) > -1.4; }, 20000, (ax, y, z, sx) => { // beard and moustache
         const v = field(ax, y, z), lip = -lipAt(ax, y) * 2.5, full = soft(Math.min(v[1], lip)), tash = soft(Math.min(v[2], lip)) * g.tash, p = Math.max(full, tash); if (p < .02) return null; const thin = tash >= full, chin = step01(156, 151, y) * step01(4, 9, z), edge = step01(-.2, 1.6, v[1]);
         return { p, beard: 1, soft: thin && g.tash < .6, len: thin ? .2 + .3 * g.tash : (.3 + .45 * edge + 1.05 * chin * edge) * c.beard, up: thin ? .14 : .42, lie: [thin ? Math.min(.5, ax * .22) * sx : 0, -.8, .12 * chin], fall: [0, -.35, thin ? 0 : -.18], mess: .55, wide: thin ? .7 : .95 }; });
-      grow((ax, y, z) => head(ax, y) && y > 162.8 && y < 166.2 && z > 6 && ax < 7, 4200, (ax, y, z, sx) => { const v = y - (164.35 + .4 * (1 - ((ax - 3.9) / 2.6) ** 2)); return { p: Math.exp(-((v / (.44 * (1 - .4 * step01(4, 6.2, ax)))) ** 2)) * step01(2.7, 2.1, Math.abs(ax - 3.6)), len: .55, up: .14, lie: [sx * .9, ax < 2.4 ? .45 : -.1, 0], mess: .12, wide: .6 }; }, .22);
-      grow((ax, y, z) => y > 97 && y < 146 && ax < 14 && z > 2, c.crop ? 2600 : 0, (ax, y) => ({ p: Math.max(step01(12, 3, ax) * step01(121, 128, y) * step01(144, 137, y), .7 * Math.exp(-((ax / 1.7) ** 2)) * step01(126, 120, y)), len: .95, up: .12, lie: [0, -.6, 0], fall: [0, -.2, 0], mess: 1.6, wide: .3, soft: 1 })); // chest
-      const q = new T.BufferGeometry(), put = (k, a, s) => q.setAttribute(k, new T.BufferAttribute(Float32Array.from(a), s)); put('position', out.root, 3); put('dir', out.dir, 3); put('curl', out.curl, 3); put('nrm', out.nrm, 3); put('dat', out.dat, 4); put('tint', out.tint, 2); put('bi', out.bi, 4); put('bw', out.bw, 4); q.setIndex(new T.BufferAttribute(Uint32Array.from(out.idx), 1)); return q;
+      yield* grow((ax, y, z) => head(ax, y) && y > 162.8 && y < 166.2 && z > 6 && ax < 7, 4200, (ax, y, z, sx) => { const v = y - (164.35 + .4 * (1 - ((ax - 3.9) / 2.6) ** 2)); return { p: Math.exp(-((v / (.44 * (1 - .4 * step01(4, 6.2, ax)))) ** 2)) * step01(2.7, 2.1, Math.abs(ax - 3.6)), len: .55, up: .14, lie: [sx * .9, ax < 2.4 ? .45 : -.1, 0], mess: .12, wide: .6 }; }, .22);
+      yield* grow((ax, y, z) => y > 97 && y < 146 && ax < 14 && z > 2, c.crop ? 2600 : 0, (ax, y) => ({ p: Math.max(step01(12, 3, ax) * step01(121, 128, y) * step01(144, 137, y), .7 * Math.exp(-((ax / 1.7) ** 2)) * step01(126, 120, y)), len: .95, up: .12, lie: [0, -.6, 0], fall: [0, -.2, 0], mess: 1.6, wide: .3, soft: 1 })); // chest
+      yield; const q = new T.BufferGeometry(), put = (k, a, s) => q.setAttribute(k, new T.BufferAttribute(Float32Array.from(a), s)); for (const [k, a, s] of [['position', out.root, 3], ['dir', out.dir, 3], ['curl', out.curl, 3], ['nrm', out.nrm, 3], ['dat', out.dat, 4], ['tint', out.tint, 2], ['bi', out.bi, 4], ['bw', out.bw, 4]]) { put(k, a, s); yield; } q.setIndex(new T.BufferAttribute(Uint32Array.from(out.idx), 1)); return q;
     })();
     const hairMat = new T.ShaderMaterial({ uniforms: U, side: T.DoubleSide,
       vertexShader: SKIN + `attribute vec3 dir,curl,nrm;attribute vec4 dat;attribute vec2 tint;uniform vec3 uSway;uniform float uPx;varying vec3 vT,vN,vP;varying vec3 vI;
@@ -389,8 +392,9 @@ const Body = (() => {
     return { root, pose(J, view, height, opp) {
       bones(J); U.uM.value.set(M); U.uFist.value.set(1 - (J.lopen || 0), 1 - (J.ropen || 0)); U.uFace.value.set(J.shut || 0, J.gasp || 0); U.uBreath.value = J.breath || 0; U.uPx.value = .4617 / Math.max(1, height || 400); const own = view.key || view;
       const now = performance.now(), tip = V.mad(J.head, J.hu, .12); let st = looks.get(own); if (!st) looks.set(own, st = { hair: spring(260, 15, .09), at: 0 }); const dt = (now - st.at) / 1000; st.at = now; if (dt > .15) st.hair.reset(tip);
-      U.uSway.value.set(...V.mul(st.hair.run(tip, Math.min(dt, .12)), 11)); cloth.run(own, dt, J, opp);
+      U.uSway.value.set(...V.mul(st.hair.run(tip, Math.min(dt, .12)), 11)); cloth.run(own, dt, J, opp, view.play);
     } };
   }
+  const make = (...a) => { const g = steps(...a); let r; while (!(r = g.next()).done); return r.value; }; make.steps = steps;
   return { make };
 })();

@@ -55,6 +55,7 @@ function thumbs(root) {
 function tick(now) {
   const dt = Math.min(60, now - last || 16); last = now; clock += dt / 1000;
   if (!arrived) { if (views[0]) Rig.prepare(views[0].clip, 8); return requestAnimationFrame(tick); } // use the wait to work out the first animation
+  if ((views.length || queue.length) && !Rig.warm(12)) return requestAnimationFrame(tick); // build the fighters a little per frame; the page stays usable and its pictures stand in
   for (const end = now + (views.some(v => !v.clip.fix) ? 1 : 7); queue.length;) { // thumbnails share a few milliseconds of each frame
     const cv = queue[0]; if (cv.isConnected) { const m = MOVES[cv.dataset.m]; if (!Rig.prepare(m, Math.max(1, end - performance.now()))) break; shot(cv, m); cv.dataset.drawn = 1; }
     queue.shift(); if (performance.now() > end) break;
