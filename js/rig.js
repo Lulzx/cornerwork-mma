@@ -214,31 +214,35 @@ const Rig = (() => {
     if (!ok) return false;
     try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false }); } catch (e) { ok = false; return false; }
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.setPixelRatio(1);
+    const real = !/figures=simple/.test(location.search) && window.FIGURE !== 'mannequin' && typeof Body !== 'undefined' && !!Body, tone = h => { const c = new T.Color(h); return real ? c.convertSRGBToLinear() : c; };
+    if (real) { renderer.outputEncoding = T.sRGBEncoding; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = .95; }
     scene = new T.Scene(); camera = new T.PerspectiveCamera(26, 1, .4, 30);
-    scene.add(new T.HemisphereLight(0xffffff, 0xffe9c4, .5));
-    const sun = new T.DirectionalLight(0xffffff, .62); sun.position.set(-1.6, 4.2, 2.6); sun.castShadow = true;
+    scene.add(real ? new T.HemisphereLight(0xe8f0ff, 0xc98a3a, .16) : new T.HemisphereLight(0xffffff, 0xffe9c4, .5));
+    if (real) { const rim = new T.DirectionalLight(0xcfe0ff, .9); rim.position.set(2.6, 2.4, -3); scene.add(rim); }
+    const sun = new T.DirectionalLight(real ? 0xfff0dc : 0xffffff, real ? 1.75 : .62); sun.position.set(-1.6, 4.2, 2.6); sun.castShadow = true;
     Object.assign(sun.shadow.camera, { left: -2.2, right: 2.2, top: 2.2, bottom: -2.2, near: .5, far: 9 });
-    sun.shadow.mapSize.set(1536, 1536); sun.shadow.bias = -.0012; sun.shadow.normalBias = .02; scene.add(sun);
+    sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0012; sun.shadow.normalBias = .02; scene.add(sun);
     mat = new T.Group(); mat.position.y = -.01; scene.add(mat);
-    const disc = (r0, r1, c, y) => { const m = new T.Mesh(r0 ? new T.RingGeometry(r0, r1, 72) : new T.CircleGeometry(r1, 72), new T.MeshBasicMaterial({ color: c })); m.rotation.x = -Math.PI / 2; m.position.y = y; mat.add(m); };
+    const disc = (r0, r1, c, y) => { const m = new T.Mesh(r0 ? new T.RingGeometry(r0, r1, 72) : new T.CircleGeometry(r1, 72), new T.MeshBasicMaterial({ color: tone(c), toneMapped: false })); m.rotation.x = -Math.PI / 2; m.position.y = y; mat.add(m); };
     disc(0, 1.75, 0xffd75e, -.012); disc(1.6, 1.68, 0xffffff, -.008);
     const sm = new T.Mesh(new T.CircleGeometry(1.75, 72), new T.ShadowMaterial({ opacity: .3, color: 0x5a2b00 })); sm.rotation.x = -Math.PI / 2; sm.receiveShadow = true; mat.add(sm);
     const look = {
-      a: { skin: 0xd39b70, kit: 0xe0301e, dark: 0x8f1410, hair: 0x1f1612, lip: 0xb0705c, iris: 0x4a2c18, beard: 1.5, crop: true, ears: 1, stern: 1, bare: true, band: 0x1b1512 },
-      b: { skin: 0xf3c09c, kit: 0x2a5fd0, dark: 0x163a8c, hair: 0x4a2a18, beardColor: 0x6e3d20, lip: 0xc97f6a, iris: 0x5c7f86, beard: 1.3, ears: .7, quiff: 1, stern: .4, bare: true, tattoos: true, band: 0xffffff }
+      a: { skin: 0xc98d68, kit: 0xe0301e, dark: 0x8f1410, hair: 0x1f1612, lip: 0xa8655a, iris: 0x5a3820, beard: 1.5, nose: .16, jaw: .05, crop: true, ears: 1, stern: 1, bare: true, band: 0x1b1512 },
+      b: { skin: 0xdda584, kit: 0x2a5fd0, dark: 0x163a8c, hair: 0x4a2a18, beardColor: 0x6e3d20, lip: 0xb87468, iris: 0x7f9fa6, beard: 1.1, nose: .04, jaw: .02, ears: .7, quiff: 1, stern: .4, bare: true, tattoos: true, band: 0xffffff }
     };
     // two builds of the fighters: 'real' (scanned-body mesh) and 'mannequin' (built from simple shapes)
-    if (!/figures=simple/.test(location.search) && window.FIGURE !== 'mannequin' && typeof Body !== 'undefined' && Body) {
-      const ramp = new T.DataTexture(new Uint8Array([140, 205, 255]), 3, 1, T.LuminanceFormat); ramp.minFilter = ramp.magFilter = T.NearestFilter; ramp.needsUpdate = true;
-      const line = new T.ShaderMaterial({ side: T.BackSide, uniforms: { w: { value: .0055 }, c: { value: new T.Color(INK) } }, vertexShader: 'uniform float w;void main(){gl_Position=projectionMatrix*modelViewMatrix*vec4(position+normal*w,1.);}', fragmentShader: 'uniform vec3 c;void main(){gl_FragColor=vec4(c,1.);}' });
-      figs = { a: Body.make(T, scene, look.a, 1, ramp, line), b: Body.make(T, scene, look.b, 1, ramp, line) };
+    if (real) {
+      const room = new T.Scene(), glow = (x, y, z, w, h, d, c, e) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshBasicMaterial({ color: new T.Color(c).multiplyScalar(e), side: T.DoubleSide })); m.position.set(x, y, z); room.add(m); }; // a studio for the skin to reflect
+      glow(0, 0, 0, 20, 12, 20, 0x8a7a66, .42); glow(0, -5.8, 0, 19, .2, 19, 0xffc060, .5); glow(-4, 5.5, 4, 6, .2, 5, 0xffffff, 7); glow(8, 2, -5, .2, 5, 4, 0xbcd4ff, 5); glow(-9, 1, -4, .2, 4, 3, 0xffffff, 3);
+      const pm = new T.PMREMGenerator(renderer), env = pm.fromScene(room, .04).texture;
+      figs = { a: Body.make(T, scene, look.a, env), b: Body.make(T, scene, look.b, env) };
     } else figs = { a: makeFigure(look.a), b: makeFigure(look.b) };
     const sp = new T.Shape(); for (let i = 0; i < 18; i++) { const r = i % 2 ? .1 : .21, a = i / 18 * Math.PI * 2; sp[i ? 'lineTo' : 'moveTo'](Math.cos(a) * r, Math.sin(a) * r); }
     star = new T.Group();
-    const s1 = new T.Mesh(new T.ShapeGeometry(sp), new T.MeshBasicMaterial({ color: INK, depthTest: false, transparent: true })); s1.scale.setScalar(1.14); s1.renderOrder = 8;
-    const s2 = new T.Mesh(new T.ShapeGeometry(sp), new T.MeshBasicMaterial({ color: 0xffffff, depthTest: false, transparent: true })); s2.renderOrder = 9;
+    const s1 = new T.Mesh(new T.ShapeGeometry(sp), new T.MeshBasicMaterial({ color: tone(INK), toneMapped: false, depthTest: false, transparent: true })); s1.scale.setScalar(1.14); s1.renderOrder = 8;
+    const s2 = new T.Mesh(new T.ShapeGeometry(sp), new T.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, depthTest: false, transparent: true })); s2.renderOrder = 9;
     star.add(s1, s2); scene.add(star);
-    fence = new T.Group(); const lm = new T.LineBasicMaterial({ color: INK, transparent: true, opacity: .55 }), pts = [];
+    fence = new T.Group(); const lm = new T.LineBasicMaterial({ color: tone(INK), transparent: true, opacity: .55 }), pts = [];
     const W = 1.15, HT = 1.55; for (let i = -14; i <= 14; i++) for (const s of [-1, 1]) { // chain-link diagonals clipped to the panel
       const z0 = i * .16; let A = [z0, 0], B = [z0 + s * HT, HT];
       const cl = (P, Q) => { const lim = P[0] < -W ? -W : P[0] > W ? W : null; if (lim === null) return P; const k = (lim - P[0]) / (Q[0] - P[0]); return [lim, P[1] + (Q[1] - P[1]) * k]; };
@@ -246,7 +250,7 @@ const Rig = (() => {
       pts.push(new T.Vector3(0, a2[1], a2[0]), new T.Vector3(0, b2[1], b2[0]));
     }
     fence.add(new T.LineSegments(new T.BufferGeometry().setFromPoints(pts), lm));
-    const pad = (x, y, z, w, h, d) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshToonMaterial({ color: 0x2b2320 })); m.position.set(x, y, z); fence.add(m); };
+    const pad = (x, y, z, w, h, d) => { const m = new T.Mesh(new T.BoxGeometry(w, h, d), new T.MeshStandardMaterial({ color: tone(0x2b2320), roughness: .6 })); m.position.set(x, y, z); fence.add(m); };
     pad(0, HT + .04, 0, .09, .1, W * 2 + .1); pad(0, HT / 2, -W, .09, HT, .09); pad(0, HT / 2, W, .09, HT, .09);
     scene.add(fence);
     return true;
@@ -407,7 +411,7 @@ const Rig = (() => {
     const w = cv.width, h = cv.height; if (!w || !h) return true;
     const cur = renderer.getSize(new T.Vector2()); if (cur.x !== w || cur.y !== h) renderer.setSize(w, h, false);
     const { A, B, s } = (view.clip.fix ? state : posed)(view.clip, view.t, view.clock || 0);
-    figs.a.pose(A); figs.b.pose(B);
+    figs.a.pose(A, view, h); figs.b.pose(B, view, h);
     figs.b.root.visible = !view.solo; mat.visible = view.floor !== false;
     fence.visible = view.clip.fence !== undefined; if (fence.visible) fence.position.set(view.clip.fence, 0, 0);
     const az = view.az * Math.PI / 180, el = view.el * Math.PI / 180, asp = w / h;

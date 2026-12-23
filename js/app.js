@@ -94,7 +94,7 @@ function home() {
   main.innerHTML = `<section class="band on-yellow hero"><div class="say"><h1 tabindex="-1">See how every move works, and what beats it</h1>
     <p class="lead">${all.length} positions, strikes, takedowns and submissions from the eight arts behind modern MMA. Turn each one around, slow it down and step through it.</p>
     <div class="go">${todo ? `<a class="btn solid" href="#${todo}">${learned.size ? 'Continue: ' + MOVES[todo].n : 'Start with the stance'}</a>` : ''}<a class="btn" href="#moves">Browse all moves</a></div></div>
-    <div class="pic"><canvas id="reel" role="img" aria-label="Two animated fighters demonstrating moves"></canvas><div class="now"><a id="now" href="#highkick"></a></div></div></section>
+    <div class="pic"><canvas id="reel" role="img" aria-label="Two animated fighters demonstrating moves"></canvas><div class="now"><button id="hush"></button><a id="now" href="#highkick"></a></div></div></section>
   <section class="band"><div class="head"><h2>Eight arts, one sport</h2><p>Each brings something the others lack, and each has to change once the rules allow everything.</p></div>
     <div class="styles">${STYLES.map(s => `<a href="#style-${s.id}"><canvas data-m="${s.show}" aria-hidden="true"></canvas><div><h3>${s.n}</h3><p>${s.line}</p></div></a>`).join('')}</div></section>
   <section class="band tint"><div class="head"><h2>Where every exchange begins</h2><p>Know the ten positions first. Every technique starts in one and ends in another.</p></div>
@@ -105,7 +105,8 @@ function home() {
   <section class="band blue"><div class="two"><div><h2>Put strikes together</h2><p class="lead">Queue up punches, kicks and a takedown, then watch them flow as one sequence.</p><div class="go"><a class="btn" style="border-color:#fff" href="#combos">Build a combination</a></div></div>
     <div><h2>Name the counter</h2><p class="lead">Watch the attack and pick the answer before your opponent does.</p><div class="go"><a class="btn" style="border-color:#fff" href="#quiz">Take the quiz</a></div></div></div></section>`;
   let i = 0; const label = () => { $('#now').textContent = 'Now showing: ' + MOVES[reel[i]].n; $('#now').href = '#' + reel[i]; }; label();
-  const m = MOVES[reel[0]], v = { cv: $('#reel'), clip: m, t: calm ? still(m) : 0, az: m.cam[0], el: m.cam[1], speed: .8, play: !calm, dirty: true, get zoom() { return innerWidth > 640 ? 1.04 : 1; }, get shift() { return innerWidth > 640 ? [.22, 0] : null; } };
+  const m = MOVES[reel[0]], v = { cv: $('#reel'), clip: m, t: calm ? still(m) : 0, az: m.cam[0], el: m.cam[1], speed: .8, play: !calm, dirty: true, sound: true, get zoom() { return innerWidth > 640 ? 1.04 : 1; }, get shift() { return innerWidth > 640 ? [.22, 0] : null; } };
+  const hush = $('#hush'), say = () => { hush.textContent = Sound.on ? 'Sound on' : 'Sound off'; hush.setAttribute('aria-label', Sound.on ? 'Turn sound off' : 'Turn sound on'); }; say(); hush.onclick = () => { Sound.set(!Sound.on); say(); };
   v.onloop = () => { i = (i + 1) % reel.length; v.clip = MOVES[reel[i]]; [v.az, v.el] = v.clip.cam; label(); }; views.push(v);
 }
 
