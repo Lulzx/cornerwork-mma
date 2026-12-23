@@ -68,7 +68,7 @@ const Rig = (() => {
   function ankle(J, s) {
     const H = J[s + 'hip'], l1 = V.len(V.sub(J[s + 'k'], H)), l2 = V.len(V.sub(J[s + 'a'], J[s + 'k'])), want = J[s + 't'], ball = V.mad(J[s + 'a'], want, .12), y0 = J[s + 'a'][1]; let t = want, sole = J[s + 'sole'], heel = 0;
     for (let q = 0; q < 4; q++) {
-      const a = J[s + 'a'], sd = V.norm(V.sub(a, J[s + 'k'])), fr = V.ortho(J[s + 'kp'], sd), along = V.dot(want, sd), low = clamp((.17 - y0) / .05, 0, 1); let flat = V.mad(want, sd, -along);
+      const a = J[s + 'a'], sd = V.norm(V.sub(a, J[s + 'k'])), fr = V.ortho(J[s + 'kp'], sd), along = V.dot(want, sd), low = clamp((.15 - y0) / .05, 0, 1); let flat = V.mad(want, sd, -along);
       const n = V.len(flat); if (n > .02) flat = within(V.mul(flat, 1 / n), fr, 42); else flat = fr;
       const an = clamp(Math.acos(clamp(along, -1, 1)), 29 * RAD, (110 + 18 * low) * RAD); t = V.add(V.mul(sd, Math.cos(an)), V.mul(flat, Math.sin(an)));
       sole = V.ortho(V.ortho(V.mul(sd, -1), t), t); // top of the foot faces the shin
