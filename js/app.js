@@ -37,7 +37,7 @@ function tick(now) {
   }
   for (const v of views) {
     if (!v.cv.isConnected) continue; const r = v.cv.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) continue;
-    if (!v.clip.fix) { v.dirty = true; if (!Rig.prepare(v.clip, 11)) continue; } // work out body contact before the first frame
+    if (!v.clip.fix) { v.dirty = true; if (!Rig.prepare(v.clip, 11)) { v.onframe && v.onframe(v); continue; } } // work out body contact before the first frame
     if (v.play) { const was = v.t; v.t += dt * v.speed; if (v.sound) Sound.play(v.clip, was, v.t, v.speed); if (v.t > v.clip.total + 500) { v.t = 0; v.onloop && v.onloop(v); } }
     if (v.to) { const k = 1 - Math.exp(-dt / 90); v.az += (v.to.az - v.az) * k; v.el += (v.to.el - v.el) * k; if (Math.abs(v.to.az - v.az) + Math.abs(v.to.el - v.el) < .2) v.to = null; v.dirty = true; }
     if (!v.play && !v.dirty && calm) continue; v.dirty = false;

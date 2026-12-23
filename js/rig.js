@@ -54,12 +54,13 @@ const Rig = (() => {
     return [Math.asin(clamp(-V.dot(ua, J.cf), -1, 1)) / RAD, Math.asin(clamp(V.dot(ua, J.cr) * s, -1, 1)) / RAD, turned(V.ortho(z, ua), V.ortho(fa, ua), ua) * s, d];
   }
   // How far a bent limb is outside its joint's range, 0 when comfortable. m: elbow or knee position, p: the way it points
-  function strainArm(J, s, S, m, end, p) { const ua = V.norm(V.sub(m, S)), fa = V.norm(V.sub(end, m)), [back, out, rot, d] = armAngles(J, s, ua, fa), bent = clamp((.97 - V.dot(ua, fa)) * 4, 0, 1); return past(back, -999, 50) * 2 + past(out, -40, 999) * 2 + past(rot, -78, 88) * bent * clamp((d + .7) * 3, 0, 1) * 1.6 + Math.max(0, V.dot(p, J.up) - .8) * 2; }
+  // An arm raised in front turns inwards further than one held out to the side.
+  function strainArm(J, s, S, m, end, p) { const ua = V.norm(V.sub(m, S)), fa = V.norm(V.sub(end, m)), [back, out, rot, d] = armAngles(J, s, ua, fa), bent = clamp((.97 - V.dot(ua, fa)) * 4, 0, 1); return past(back, -999, 50) * 2 + past(out, -40, 999) * 2 + past(rot, -78 - 45 * Math.max(0, V.dot(ua, J.cf)), 88) * bent * clamp((d + .7) * 3, 0, 1) * 1.6 + Math.max(0, V.dot(p, J.up) - .8) * 2; }
   function strainLeg(J, s, S, m, end) { const th = V.norm(V.sub(m, S)), sh = V.norm(V.sub(end, m)), [flex, out, rot] = hipAngles(J, s, th, sh), bent = clamp((.97 - V.dot(th, sh)) * 4, 0, 1); return past(flex, -18, 128) * 2 + past(out, -20, 48) * 2 + past(rot, -36, 55) * bent * 1.8; }
   // the least change to where the elbow or knee points that brings the limb back into range
   function comfort(J, s, leg, S, end, l1, l2, want, last, extra) {
     const d = V.norm(V.sub(end, S)), side = V.cross(d, want); let best = want, low = 1e9;
-    for (let i = -17; i <= 18; i++) { const t = i * 10 * RAD, p = V.add(V.mul(want, Math.cos(t)), V.mul(side, Math.sin(t))), r = ik(S, end, l1, l2, p, .02), c = (leg ? strainLeg(J, s, S, r.mid, r.end) : strainArm(J, s, S, r.mid, r.end, p)) + Math.abs(t) * .16 + (last ? (1 - V.dot(p, last)) * .12 : 0) + Math.max(0, .05 - r.mid[1]) * 12 + (extra ? extra(r.mid, r.end) : 0); if (c < low) { low = c; best = p; } }
+    for (let i = -17; i <= 18; i++) { const t = i * 10 * RAD, p = V.add(V.mul(want, Math.cos(t)), V.mul(side, Math.sin(t))), r = ik(S, end, l1, l2, p, .02), c = (leg ? strainLeg(J, s, S, r.mid, r.end) : strainArm(J, s, S, r.mid, r.end, p)) + Math.abs(t) * .16 + (last ? (1 - V.dot(p, last)) * .12 : 0) + Math.max(0, .065 - r.mid[1]) * 40 + (extra ? extra(r.mid, r.end) : 0); if (c < low) { low = c; best = p; } }
     return best;
   }
   /* An ankle points and flexes, and hardly twists. A planted foot whose shin leans too far lifts its heel and rolls onto the
@@ -74,7 +75,7 @@ const Rig = (() => {
       const over = sole[1] < -.1, need = over ? .045 + .14 * Math.max(0, -t[1]) : .07 * Math.max(.3, sole[1]) + .13 * Math.max(0, -t[1]); heel = over ? 0 : clamp(-t[1], 0, .8) * low;
       if (a[1] >= need - .002) break;
       let to = [a[0], need, a[2]]; if (heel > .05) to = [ball[0] - t[0] * .12, need, ball[2] - t[2] * .12];
-      const r = ik(H, to, l1, l2, J[s + 'kp'], .02); J[s + 'k'] = [r.mid[0], Math.max(.055, r.mid[1]), r.mid[2]]; J[s + 'a'] = r.end; J[s + 'kp'] = r.pole;
+      const r = lift(H, ik(H, to, l1, l2, J[s + 'kp'], .02), .06); J[s + 'k'] = r.mid; J[s + 'a'] = r.end; J[s + 'kp'] = r.pole;
     }
     const a = J[s + 'a'], dip = -Math.max(0, a[1] - .02) / .14; if (t[1] < dip) { const g = Math.sqrt(1 - dip * dip) / (Math.hypot(t[0], t[2]) || 1); t = [t[0] * g, dip, t[2] * g]; }
     J[s + 't'] = t; J[s + 'sole'] = V.ortho(sole, t); J[s + 'ball'] = V.mad(a, t, .12); J[s + 'toe'] = clamp(heel * 1.1 - Math.max(0, a[1] - .2) * 6, 0, .8); // toes bend up when the heel lifts
@@ -91,6 +92,13 @@ const Rig = (() => {
     return { mid: V.add(V.mad(root, dir, a), V.mul(p, h)), end: V.mad(root, dir, dist), pole: p };
   }
 
+  // a joint that would sink into the mat swings up about its limb instead, so bones never change length
+  function lift(S, r, least) {
+    if (r.mid[1] >= least) return r;
+    const d = V.norm(V.sub(r.end, S)), a = V.dot(V.sub(r.mid, S), d), c = V.mad(S, d, a), h = V.len(V.sub(r.mid, c)), top = Math.sqrt(Math.max(0, 1 - d[1] * d[1])); if (h * top < .01) return r;
+    const u = V.ortho([0, 1, 0], d), q = V.ortho(V.mad(r.pole, u, -V.dot(r.pole, u)), d), k = clamp((least - c[1]) / (h * top), -1, 1), side = V.mad(q, u, -V.dot(q, u)), pole = V.norm(V.add(V.mul(u, k), V.mul(V.len(side) > .01 ? V.norm(side) : V.cross(d, u), Math.sqrt(1 - k * k))));
+    return { mid: V.mad(c, pole, h), end: r.end, pole };
+  }
   // k0, k1: poses; e: blend; opp: the opponent's joints; self: own joints from the previous pass
   // e may be one blend for the whole body or {hip, neck, limb}: the hips lead and the hands and feet follow
   function solve(k0, k1, e0, opp, self, wob, L, turn) {
@@ -395,7 +403,7 @@ const Rig = (() => {
     ['lhip', 'lk', 0, 7, .09], ['rhip', 'rk', 0, 8, .09], ['lk', 'la', 7, 9, .055], ['rk', 'ra', 8, 10, .055], ['la', 'lball', 9, 9, .035], ['ra', 'rball', 10, 10, .035]];
   const BONES = [[0, 1], [1, 2], [3, 5], [4, 6], [7, 9], [8, 10]], ROOTED = [['ls', 1, 3], ['rs', 1, 4], ['lhip', 0, 7], ['rhip', 0, 8]];
   const FOLDS = [[1, 5, FOLD.arm, 0], [1, 6, FOLD.arm, 1], [0, 9, FOLD.leg, 2], [0, 10, FOLD.leg, 3]];
-  const GIVE = [.3, .3, .5, 1, 1, 1, 1, .9, .9, 1, 1], SOFT = .012,
+  const ROUNDS = 2, GIVE = [.3, .3, .5, 1, 1, 1, 1, .9, .9, 1, 1], SOFT = .012,
     LEASH = [.14, .16, .19, .24, .24, .27, .27, .21, .21, .28, .28]; // how far contact may move each point from the pose, so bodies that cross are not dragged along
   const body = (J, c) => { // flat copy: points then capsule ends relative to their point
     const p = new Float64Array(N * 3), ends = new Float64Array(CAPS.length * 6), root = new Float64Array(12), len = [];
@@ -497,12 +505,27 @@ const Rig = (() => {
       const A = body(S.A, begin(w.a, w.o[0])), B = body(S.B, begin(w.b, w.o[1])); A.free = S.s.k.free; separate(A, B); if (!i) for (let q = 0; q < 3; q++) separate(A, B);
       w.a.push(A.p.map((v, q) => v - A0.p[q])); w.b.push(B.p.map((v, q) => v - B0.p[q])); w.i++; if (late() && w.i < n) return false;
     }
+    const tail = w.tail || (w.tail = finish(clip, w, n)); for (;;) { const { done } = tail.next(); if (done) return true; if (late()) return false; }
+  }
+  // the second half of the work, in steps short enough to fit between two frames
+  function* finish(clip, w, n) {
+    const M = N * 3;
     const K = [.05, .12, .2, .26, .2, .12, .05], smooth = L => { const out = new Float32Array(n * M); for (let i = 0; i < n; i++) for (let q = 0; q < 7; q++) { const s = L[clamp(i + q - 3, 0, n - 1)]; for (let m = 0; m < M; m++) out[i * M + m] += s[m] * K[q]; } return out; };
     const fa = smooth(w.a), fb = smooth(w.b), names = Object.keys(w.S[0].A).filter(k => Array.isArray(w.S[0].A[k])), F = names.length * 3, film = { n, names, F, A: new Float32Array(n * F), B: new Float32Array(n * F) };
-    w.S.forEach((S, i) => { for (const [J, f, to] of [[S.A, fa, film.A], [S.B, fb, film.B]]) { const j = Math.min(i, n - 2); shift(J, f, j, i - j); } });
-    const LA = w.S.map(S => S.A), LB = w.S.map(S => S.B); soften(LA, LB, clip, 'a'); soften(LB, LA, clip, 'b');
+    const LA = w.S.map(S => S.A), LB = w.S.map(S => S.B), move = (L, f) => L.forEach((J, i) => { const j = Math.min(i, n - 2); shift(J, f, j, i - j); });
+    move(LA, fa); move(LB, fb); yield* soften(LA, LB, clip, 'a'); yield* soften(LB, LA, clip, 'b');
+    // smoothing and joint limits can put a limb back inside a body or a pair of shorts: resolve what is left on the finished motion
+    for (let round = 0; round < ROUNDS; round++) {
+      move(LA, cushion(LA)); move(LB, cushion(LB)); const a = [], b = [];
+      for (let i = 0; i < n; i++) {
+        if (i % 8 === 0) yield; const S = w.S[i].s, A0 = body(LA[i]), B0 = body(LB[i]), from = (L, J, foe, me) => { const c = L[i - 1] ? Float64Array.from(L[i - 1], v => v * .8) : new Float64Array(M), g = new Float64Array(M); if (round < ROUNDS - 1 && (clip.p === 'submission' || !S.k.hit && !S.p.hit)) regrip(S, me, J, foe, g); for (let q = 9; q < 21; q++) if (g[q]) c[q] = g[q]; return c; };
+        const A = body(LA[i], from(a, LA[i], LB[i], 'a')), B = body(LB[i], from(b, LB[i], LA[i], 'b')); A.free = S.k.free; separate(A, B); a.push(A.p.map((v, q) => v - A0.p[q])); b.push(B.p.map((v, q) => v - B0.p[q]));
+      }
+      move(LA, smooth(a)); move(LB, smooth(b)); yield* soften(LA, LB, clip, 'a'); yield* soften(LB, LA, clip, 'b');
+    }
+    tempo(LA, clip, 'a'); tempo(LB, clip, 'b');
     for (const [L, to] of [[LA, film.A], [LB, film.B]]) L.forEach((J, i) => { ankle(J, 'l'); ankle(J, 'r'); names.forEach((k, q) => to.set(J[k], i * F + q * 3)); });
-    clip.film = film; clip.fix = true; clip.work = clip.poles = clip.turns = null; return true;
+    clip.film = film; clip.fix = true; clip.work = clip.poles = clip.turns = null;
   }
   /* Elbows and knees swing about the line from shoulder to hand or hip to foot. Work out that angle once for the whole
      clip, hold it inside the joint's range and smooth it over time, so no limb snaps from one side to the other. */
@@ -518,6 +541,26 @@ const Rig = (() => {
     const m = most * RAD, f = ask.slice(), g = ask.slice(); for (let i = 1; i < n; i++) f[i] = f[i - 1] + clamp(ask[i] - f[i - 1], -m, m); for (let i = n - 2; i >= 0; i--) g[i] = g[i + 1] + clamp(ask[i] - g[i + 1], -m, m);
     return carry.map((c, i) => { const a = SPREAD.reduce((o, k, q) => { const j = clamp(i + q - 5, 0, n - 1); return o + k * (f[j] + g[j]) / 2; }, 0); return V.add(V.mul(c, Math.cos(a)), V.mul(V.cross(axis(i), c), Math.sin(a))); });
   };
+  /* The best way round for an elbow or knee over a whole clip. Every few frames it tries a full circle of directions, then
+     finds the one path through them that costs least: inside the joint's range, off the mat, out of the other body, near the
+     pose and never swinging faster than a person could. Choosing it all at once is what stops a joint flipping sides. */
+  function route(n, axis, want, cost, free) {
+    const D = 24, W = 2 * Math.PI / D, GAP = 4, C = Math.ceil((n - 1) / GAP) + 1, carry = [], pose = []; let r = V.ortho(want(0), axis(0));
+    for (let i = 0; i < n; i++) {
+      const u = axis(i); if (i) { const o = axis(i - 1), c = V.cross(o, u), d = V.dot(o, u); r = V.ortho(d < -.999 ? r : V.add(V.add(V.mul(r, d), V.cross(c, r)), V.mul(c, V.dot(c, r) / (1 + d))), u); }
+      const w = V.ortho(want(i), u); carry.push(r); pose.push(Math.atan2(V.dot(V.cross(r, w), u), V.dot(r, w)));
+    }
+    let calm = true; for (let i = 0; calm && i < n; i += GAP) calm = cost(i, want(i), free(i)) < .02 && (!i || Math.abs(Math.atan2(Math.sin(pose[i] - pose[i - GAP]), Math.cos(pose[i] - pose[i - GAP]))) < .5); if (calm) return about(n, axis, want, 13); // comfortable as posed: nothing to search for
+    const turn = (i, a) => V.add(V.mul(carry[i], Math.cos(a)), V.mul(V.cross(axis(i), carry[i]), Math.sin(a))), off = x => x - Math.round(x / (2 * Math.PI)) * 2 * Math.PI, back = []; let best = new Float64Array(D);
+    for (let c = 0; c < C; c++) {
+      const i = Math.min(n - 1, c * GAP), f = free(i), next = new Float64Array(D), from = new Int8Array(D);
+      for (let q = 0; q < D; q++) { let low = 1e9; if (!c) low = 0; else for (let z = -2; z <= 2; z++) { const v = best[(q + z + D) % D] + z * z * .05; if (v < low) { low = v; from[q] = z; } } const a = q * W, t = Math.abs(off(a - pose[i])); next[q] = low + t * (f ? .14 : 1.5) + t * t * .05 + cost(i, turn(i, a), f); }
+      best = next; back.push(from);
+    }
+    let q = best.indexOf(Math.min(...best)), a = q * W; const at = new Float64Array(C); for (let c = C - 1; c >= 0; c--) { at[c] = a; const z = back[c][q]; q = (q + z + D) % D; a += z * W; }
+    const path = Array.from({ length: n }, (_, i) => { const x = i / GAP, c = Math.min(C - 2, Math.floor(x)), v = C < 2 ? at[0] : at[c] + (at[c + 1] - at[c]) * Math.min(1, x - c), d = off(pose[i] - v); return v + d * clamp((.4 - Math.abs(d)) / .15, 0, 1); }); // close to the pose: use the pose itself
+    return carry.map((c, i) => turn(i, SPREAD.reduce((o, k, j) => o + k * path[clamp(i + j - 5, 0, n - 1)], 0)));
+  }
   /* Which way the hips, chest and face point, as an angle about the spine or neck carried on from one frame to the next. Kept
      to the speed a person can turn, so a body going upside down or spinning rolls over instead of flipping in one frame. */
   function turning(clip) {
@@ -535,24 +578,62 @@ const Rig = (() => {
   // one. The limb that lands a strike is left alone around the hit.
   // a pose can set an elbow or knee by hand (an arm wrapped round a neck, a knee closed over an ankle): `set` names the joint, and a rolled shoulder implies its elbow
   const pinned = (clip, i, me, s, m) => { const { p, k, e } = sample(clip, i * 1000 / HZ), P = (e > .5 ? k : p)[me]; return !!(m === 'e' && P[s + 'sh'] || P.set && P.set.includes(s + m)); };
+  const near = new WeakMap(); // each body part as a middle and a half length, worked out once per frame
   function inside(foe, S, m, end, r) { // how deep a bent limb sits in the other body, in metres
-    let sum = 0; for (const [a, b, , , R] of CAPS) { const x = foe[a], y = foe[b]; for (const [p, q] of [[S, m], [m, end]]) { closest(...p, ...q, ...x, ...y); sum += Math.max(0, r + R - SOFT - clo[5]); } } return sum;
+    let parts = near.get(foe); if (!parts) near.set(foe, parts = CAPS.map(([a, b, , , R]) => { const x = foe[a], y = foe[b]; return [x, y, (x[0] + y[0]) / 2, (x[1] + y[1]) / 2, (x[2] + y[2]) / 2, Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) / 2 + R]; }));
+    let sum = 0; for (let h = 0; h < 2; h++) {
+      const p = h ? m : S, q = h ? end : m, cx = (p[0] + q[0]) / 2, cy = (p[1] + q[1]) / 2, cz = (p[2] + q[2]) / 2, l = Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) / 2 + r;
+      for (let c = 0; c < parts.length; c++) { const o = parts[c], dx = o[2] - cx, dy = o[3] - cy, dz = o[4] - cz, far = l + o[5]; if (dx * dx + dy * dy + dz * dz > far * far) continue; const x = o[0], y = o[1]; closest(p[0], p[1], p[2], q[0], q[1], q[2], x[0], x[1], x[2], y[0], y[1], y[2]); const d = r + CAPS[c][4] - SOFT - clo[5]; if (d > 0) sum += d; }
+    }
+    return sum;
   }
-  function soften(list, foe, clip, me) {
+  function* soften(list, foe, clip, me) {
+    foe.forEach(J => near.delete(J));
     const n = list.length, R = 6, hits = clip.keys.map((k, i) => k.hit && clip.p !== 'submission' && k.hit[0] !== me ? [clip.marks[i].b / 1000 * HZ, k.hit.slice(2)] : null).filter(Boolean);
     const G = [.02, .05, .09, .13, .16, .18, .16, .13, .09, .05, .02].map((v, i, a) => v / a.reduce((x, y) => x + y));
-    LIMBS.forEach(([s, a, m, e]) => {
-      const S = list.map(J => J[s + a]), M = list.map(J => J[s + m]), E = list.map(J => J[s + e]), P = list.map(J => J[s + m + 'p']), up = M.map((v, i) => V.norm(V.sub(v, S[i]))), lo = E.map((v, i) => V.norm(V.sub(v, M[i]))), kink = new Float32Array(n), need = new Float32Array(n);
+    for (const [s, a, m, e] of LIMBS) {
+      yield; const S = list.map(J => J[s + a]), M = list.map(J => J[s + m]), E = list.map(J => J[s + e]), P = list.map(J => J[s + m + 'p']), up = M.map((v, i) => V.norm(V.sub(v, S[i]))), lo = E.map((v, i) => V.norm(V.sub(v, M[i]))), kink = new Float32Array(n), need = new Float32Array(n);
       for (let i = 1; i < n - 1; i++) kink[i] = Math.max(...[up, lo].map(d => V.len(V.sub(V.add(d[i - 1], d[i + 1]), V.mul(d[i], 2))))) / RAD; // degrees per frame, per frame
       const calm = i => hits.reduce((c, [f, at]) => { if (Math.abs(f - i) > 14) return c; const h = clamp(Math.round(f), 0, n - 1), T = foe[h][at], near = q => Math.min(V.len(V.sub(list[h][q[0] + q[3]], T)), V.len(V.sub(list[h][q[0] + q[2]], T))), mine = near([s, a, m, e]); return LIMBS.some(q => near(q) < mine - .001) ? c : Math.min(c, clamp((Math.abs(f - i) - 6) / 8, 0, 1)); }, 1);
       for (let i = 0; i < n; i++) { let k = 0; for (let q = -R; q <= R; q++) k = Math.max(k, kink[clamp(i + q, 0, n - 1)] * (1 - Math.abs(q) / (R + 1))); need[i] = clamp((k - 2.5) / 5, 0, 1) * calm(i); }
       const mean = (L, i) => G.reduce((o, k, q) => V.mad(o, L[clamp(i + q - 5, 0, n - 1)], k), [0, 0, 0]), arm = E.map((v, i) => V.sub(v, S[i])), res = [];
       const way = arm.map((v, i) => need[i] < .01 ? v : V.lerp(v, mean(arm, i), need[i])), line = way.map(V.norm), B = BUILD[me], l1 = m === 'k' ? B.th : B.ua, l2 = m === 'k' ? B.sh : B.fa, g = s === 'l' ? -1 : 1;
-      const easy = P.map((p, i) => { const J = list[i], end = V.add(S[i], way[i]), r = ik(S[i], end, l1, l2, V.ortho(p, line[i]), .02), out = m === 'k' ? strainLeg(J, g, S[i], r.mid, r.end) : strainArm(J, g, S[i], r.mid, r.end, r.pole); const w = m === 'k' ? .07 : .045; return out < .1 || pinned(clip, i, me, s, m) ? p : comfort(J, g, m === 'k', S[i], end, l1, l2, V.ortho(p, line[i]), i ? P[i - 1] : null, (a, b) => inside(foe[i], S[i], a, b, w) * 14); }); // contact may have turned the joint past its range
-      const pole = about(n, i => line[i], i => easy[i], m === 'k' ? 15 : 13);
-      for (let i = 0; i < n; i++) res.push(ik(S[i], V.add(S[i], way[i]), l1, l2, pole[i], m === 'k' ? FOLD.leg : FOLD.arm));
-      res.forEach((r, i) => { const J = list[i], leg = m === 'k'; J[s + m] = [r.mid[0], Math.max(r.mid[1], leg ? .06 : .05), r.mid[2]]; J[s + m + 'p'] = r.pole; J[s + e] = [r.end[0], Math.max(r.end[1], leg ? .075 : .05), r.end[2]];
+      const w = m === 'k' ? .07 : .045, leg = m === 'k', most = leg ? FOLD.leg : FOLD.arm, pole = route(n, i => line[i], i => P[i], (i, p, free) => {
+        const J = list[i], r = ik(S[i], V.add(S[i], way[i]), l1, l2, p, most), low = Math.max(0, .065 - r.mid[1]) * 90; if (!free) return low;
+        return low + (leg ? strainLeg(J, g, S[i], r.mid, r.end) : strainArm(J, g, S[i], r.mid, r.end, p)) * 1.5 + inside(foe[i], S[i], r.mid, r.end, w) * 9;
+      }, i => !pinned(clip, i, me, s, m));
+      for (let i = 0; i < n; i++) { const to = V.add(S[i], way[i]); to[1] = Math.max(to[1], m === 'k' ? .075 : .05); res.push(lift(S[i], ik(S[i], to, l1, l2, pole[i], m === 'k' ? FOLD.leg : FOLD.arm), m === 'k' ? .06 : .05)); }
+      res.forEach((r, i) => { const J = list[i], leg = m === 'k'; J[s + m] = r.mid; J[s + m + 'p'] = r.pole; J[s + e] = r.end;
         if (leg) { J[s + 'ball'] = V.mad(J[s + 'a'], J[s + 't'], .12); J[s + 'thigh'] = V.lerp(J[s + a], J[s + m], .62); J[s + 'calf'] = V.lerp(J[s + m], J[s + e], .4); } else J[s + 'fist'] = V.mad(J[s + e], V.norm(V.sub(J[s + e], J[s + m])), .07); });
+    }
+  }
+  // Hips, neck and head cannot change speed in a single frame: spread any jolt over the frames around it
+  function cushion(list) {
+    const n = list.length, fix = new Float32Array(n * N * 3), G = [.02, .05, .09, .13, .16, .18, .16, .13, .09, .05, .02].map((v, i, a) => v / a.reduce((x, y) => x + y));
+    ['hip', 'neck', 'head'].forEach((name, q) => {
+      const X = list.map(J => J[name]), g = X.map((v, i) => i && i < n - 1 ? V.len(V.sub(V.add(X[i - 1], X[i + 1]), V.mul(v, 2))) * HZ * HZ / 9.81 : 0), at = i => X[clamp(i, 0, n - 1)];
+      for (let i = 0; i < n; i++) { let k = 0; for (let o = -6; o <= 6; o++) k = Math.max(k, (g[clamp(i + o, 0, n - 1)] || 0) * (1 - Math.abs(o) / 8)); const need = clamp((k - 7) / 9, 0, 1); if (need < .01) continue; const m = G.reduce((o, k, j) => V.mad(o, at(i + j - 5), k), [0, 0, 0]); for (let x = 0; x < 3; x++) fix[i * N * 3 + q * 3 + x] = (m[x] - X[i][x]) * need; }
+    });
+    return fix;
+  }
+  // The fastest an elbow or knee can open or close, in degrees a frame. The moment a strike lands is kept as posed.
+  function tempo(list, clip, me) {
+    const n = list.length, hits = clip.keys.map((k, i) => k.hit && k.hit[0] !== me ? Math.round(clip.marks[i].b / 1000 * HZ) : -1).filter(i => i >= 0 && i < n);
+    LIMBS.forEach(([s, a, m, e], q) => {
+      const most = q < 2 ? 36 : 23, l1 = V.len(V.sub(list[0][s + m], list[0][s + a])), l2 = V.len(V.sub(list[0][s + e], list[0][s + m]));
+      const f = list.map(J => Math.acos(clamp(V.dot(V.norm(V.sub(J[s + m], J[s + a])), V.norm(V.sub(J[s + e], J[s + m]))), -1, 1)) / RAD), g = f.slice(), h = f.slice(), pin = i => hits.includes(i);
+      for (let i = 1; i < n; i++) if (!pin(i)) g[i] = clamp(f[i], g[i - 1] - most, g[i - 1] + most);
+      for (let i = n - 2; i >= 0; i--) if (!pin(i)) h[i] = clamp(f[i], h[i + 1] - most, h[i + 1] + most);
+      list.forEach((J, i) => { const next = hits.find(x => x >= i && x - i < 14), v = next !== undefined ? h[i] : g[i]; if (Math.abs(v - f[i]) < .5) return;
+        const S = J[s + a], d = V.norm(V.sub(J[s + e], S)), r = lift(S, ik(S, V.mad(S, d, Math.sqrt(l1 * l1 + l2 * l2 + 2 * l1 * l2 * Math.cos(v * RAD))), l1, l2, J[s + m + 'p'], .02), q < 2 ? .05 : .06); J[s + m] = r.mid; J[s + m + 'p'] = r.pole; J[s + e] = r.end;
+        if (q > 1) { J[s + 'ball'] = V.mad(r.end, J[s + 't'], .12); J[s + 'thigh'] = V.lerp(S, r.mid, .62); J[s + 'calf'] = V.lerp(r.mid, r.end, .4); } else J[s + 'fist'] = V.mad(r.end, V.norm(V.sub(r.end, r.mid)), .07); });
+    });
+  }
+  // how far each hand has come off what its pose tells it to hold, now that both bodies are where contact left them
+  function regrip(s, me, J, foe, out) {
+    const a = s.p[me], b = s.k[me], e = s.e; ['lh', 'rh'].forEach((h, q) => {
+      const at = k => { const v = k[h]; if (!grips(k, h)) return null; const [ref, x = 0, y = 0, z = 0] = typeof v === 'string' ? [v] : v, j = (ref[0] === 's' ? J : foe)[ref.slice(2)]; return j && [j[0] + x, j[1] + y, j[2] + z]; }, A = at(a), B = at(b), w = (A ? 1 - e : 0) + (B ? e : 0); if (w < .02) return;
+      const T = A && B ? V.lerp(A, B, e) : A || B, d = V.sub(T, J[h[0] + 'w']), l = V.len(d), k = w * Math.min(1, .3 / (l || 1)); for (let x = 0; x < 3; x++) { out[(5 + q) * 3 + x] += d[x] * k; out[(3 + q) * 3 + x] += d[x] * k * .5; }
     });
   }
   function steady(clip) {
@@ -566,8 +647,8 @@ const Rig = (() => {
   function settle(J, poles, i, f) {
     LIMBS.forEach(([s, a, m, e], q) => {
       const at = x => poles[i * 12 + q * 3 + x] * (1 - f) + poles[(i + 1) * 12 + q * 3 + x] * f, S = J[s + a], E = J[s + e], M = J[s + m], d = V.norm(V.sub(E, S)); let p = [at(0), at(1), at(2)]; p = V.mad(p, d, -V.dot(p, d)); if (V.len(p) < .01) p = J[s + m + 'p'];
-      const l1 = V.len(V.sub(M, S)), l2 = V.len(V.sub(E, M)), r = ik(S, E, l1, l2, V.norm(p), .02), low = q < 2 ? .05 : .06;
-      J[s + m] = r.mid[1] < low ? [r.mid[0], low, r.mid[2]] : r.mid; J[s + m + 'p'] = r.pole;
+      const l1 = V.len(V.sub(M, S)), l2 = V.len(V.sub(E, M)), r = lift(S, ik(S, E, l1, l2, V.norm(p), .02), q < 2 ? .05 : .06);
+      J[s + m] = r.mid; J[s + m + 'p'] = r.pole;
       if (q < 2) J[s + 'fist'] = V.mad(E, V.norm(V.sub(E, J[s + m])), .07); else { J[s + 'thigh'] = V.lerp(S, J[s + m], .62); J[s + 'calf'] = V.lerp(J[s + m], E, .4); }
     });
   }
