@@ -11,6 +11,15 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=League+Gothic&family=Libre+Franklin:wght@400;600;800&display=swap">
 <link rel="stylesheet" href="css/site.css">
+<script defer src="js/rig.js"></script>
+<script defer src="js/moves.js"></script>
+<script defer src="js/learn.js"></script>
+<script defer src="js/sound.js"></script>
+<script defer src="js/app.js"></script>
+<!-- drawing only: the page is readable before these arrive -->
+<script defer fetchpriority="low" src="js/three.min.js"></script>
+<script defer fetchpriority="low" src="js/body-data.js"></script>
+<script defer fetchpriority="low" src="js/body.js"></script>
 </head>
 <body>
 <a class="skip" href="#main" id="skip">Skip to content</a>
@@ -20,18 +29,14 @@
     <a href="#moves">Moves</a><a href="#positions">Positions</a><a href="#guides">Learn</a><a href="#combos">Combos</a><a href="#quiz">Quiz</a>
   </nav>
 </header>
-<main id="main" tabindex="-1"><noscript><p style="padding:24px">This guide draws its animations with JavaScript. Please turn it on.</p></noscript></main>
+<main id="main" tabindex="-1"><section class="band on-yellow hero"><div class="say"><h1 tabindex="-1">See how every move works, and what beats it</h1>
+    <p class="lead">49 positions, strikes, takedowns and submissions from the eight arts behind modern MMA. Turn each one around, slow it down and step through it.</p>
+    <div class="go"><a class="btn solid" href="#stance">Start with the stance</a><a class="btn" href="#moves">Browse all moves</a></div><noscript><p style="margin-top:16px">This guide draws its animations with JavaScript. Please turn it on.</p></noscript></div>
+    <div class="pic"><canvas></canvas></div></section></main>
+<script>/* the first screen above matches home() in app.js; other pages start blank */if(!/^#?(home)?$/.test(location.hash))document.getElementById('main').textContent=''</script>
 <footer>
   <p><strong>Learn here, practise with a coach.</strong> Animations show the shape and order of a move. They cannot teach pressure or timing, or keep a partner safe. Tap early, release at once, and add resistance slowly.</p>
   <p>Red always performs the move. Blue is the partner. Fighters are shown in orthodox stance; use Mirror for southpaw. Rules notes follow the Unified Rules of MMA, and your local commission or gym may differ. Body model adapted from the Momentum Human Rig by Meta, <a href="licenses/MHR.txt">Apache 2.0</a>.</p>
 </footer>
-<script src="js/three.min.js"></script>
-<script src="js/rig.js"></script>
-<script src="js/body-data.js"></script>
-<script src="js/body.js"></script>
-<script src="js/moves.js"></script>
-<script src="js/learn.js"></script>
-<script src="js/sound.js"></script>
-<script src="js/app.js"></script>
 </body>
 </html>

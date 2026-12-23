@@ -202,9 +202,9 @@ const Rig = (() => {
   }
 
   /* ---------- meshes ---------- */
-  const T = window.THREE;
+  let T; // three.js arrives after the page is already readable
   const INK = 0x1b1512;
-  let ok = !!T, renderer, scene, camera, figs, star, fence, mat;
+  let ok = true, renderer, scene, camera, figs, star, fence, mat;
 
   function loft(sec, n = 16) {
     const g = new T.BufferGeometry(), pos = [], idx = [], m = sec.length;
@@ -306,7 +306,7 @@ const Rig = (() => {
   }
 
   function init() {
-    if (!ok) return false;
+    if (!ok || !(T = window.THREE)) return ok = false;
     try { renderer = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: false }); } catch (e) { ok = false; return false; }
     renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.setPixelRatio(1);
     const real = !/figures=simple/.test(location.search) && window.FIGURE !== 'mannequin' && typeof Body !== 'undefined' && !!Body, tone = h => { const c = new T.Color(h); return real ? c.convertSRGBToLinear() : c; };
