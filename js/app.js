@@ -23,10 +23,14 @@ const still = m => { // the most telling moment of a move
 };
 Rig.still = still; // tools/pictures.js draws the same moment
 const simple = /figures=simple/.test(location.search); // the plain mannequins have no ready-made pictures, so those are drawn on the spot
-const pic = (id, map) => simple ? `<canvas data-m="${id}" aria-hidden="true"></canvas>` : `<span class="pict" data-m="${id}"><img src="img/${id}${map ? '-map' : ''}.webp" width="${map ? 300 : 520}" height="${map ? 200 : 390}" alt="" loading="lazy" decoding="async"></span>`;
+const pic = (id, map) => simple ? `<canvas data-m="${id}" aria-hidden="true"></canvas>` : `<span class="pict" data-m="${id}"><img ${arrived ? '' : 'data-'}src="img/${id}${map ? '-map' : ''}.webp" width="${map ? 300 : 520}" height="${map ? 200 : 390}" alt="" loading="lazy" decoding="async"></span>`;
 const shot = (cv, m, t = still(m)) => { if (!arrived) return; size(cv); Rig.prepare(m); Rig.draw(cv, { clip: m, t, az: m.cam[0], el: m.cam[1] }); };
 const seen = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { seen.unobserve(e.target); queue.push(e.target); } }), { rootMargin: '300px' });
+// until the 3D files are in, only pictures about to be seen are fetched, so they do not hold the fighters up
+const load = i => { if (i.dataset.src) { i.src = i.dataset.src; delete i.dataset.src; } }, close = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { close.unobserve(e.target); load(e.target); } }), { rootMargin: '150px' });
+addEventListener('DOMContentLoaded', () => $$('img[data-src]').forEach(load));
 function thumbs(root) {
+  $$('img[data-src]', root).forEach(i => close.observe(i));
   $$('[data-m]', root).forEach(el => {
     if (el.dataset.wired) return; el.dataset.wired = 1; // some pages ask twice
     const cv = simple ? el : document.createElement('canvas'), host = el.closest('a,button'), m = MOVES[el.dataset.m];
