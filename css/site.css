@@ -121,11 +121,30 @@ main:focus,h1:focus{outline:0}
 .why{margin-top:16px;min-height:76px}
 footer{background:var(--black);color:#f7efe4;padding:36px max(16px,calc((100vw - 1240px)/2),4vw);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px 48px;font-size:15px}
 
-@media(max-width:900px){.styles{grid-template-columns:repeat(2,minmax(0,1fr))}.play,.mapwrap{grid-template-columns:minmax(0,1fr)}.path li{grid-template-columns:minmax(0,1fr) 100px}.path .links{grid-column:1/-1;grid-row:2}}
+/* guides */
+.guide{display:grid;grid-template-columns:240px minmax(0,1fr);gap:32px 64px;align-items:start}
+.guide nav{position:sticky;top:80px}.guide nav h2{font-size:26px}.guide nav ol{list-style:none;margin:10px 0 0;padding:0;border-top:2px solid var(--line)}
+.guide nav a{display:block;padding:10px 0;border-bottom:1px solid var(--line);text-decoration:none;font-weight:600;font-size:15px;line-height:1.35}
+.guide article{max-width:780px}.guide article>section+section{margin-top:48px}.guide article h2:focus{outline:0}
+.guide article p,.guide article>section>ul,.guide article>section>ol{margin:14px 0 0;max-width:68ch}
+.guide article ul,.guide article ol{padding-left:22px}.guide article li{margin-top:8px}.guide article li::marker{font-weight:800}
+.guide article .note{margin-top:16px;max-width:none}
+.table{overflow-x:auto;margin-top:18px}.table table{border-collapse:collapse;width:100%;font-size:15px;line-height:1.4}
+.table th,.table td{text-align:left;vertical-align:top;padding:10px 16px 10px 0;border-bottom:1px solid var(--line)}
+.table thead th,.table thead td{border-bottom:2px solid var(--line)}.table tbody th{font-weight:800}
+.src{margin-top:48px;padding-top:16px;border-top:2px solid var(--line);font-size:15px}.src ul{margin:6px 0 0}
+.use{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px 40px}.use p{margin-top:8px}.more{margin:32px 0 12px}
+.found{list-style:none;margin:0 0 36px;padding:0;border-top:2px solid var(--line)}
+.found a{display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 24px;padding:14px 2px;border-bottom:1px solid var(--line);text-decoration:none}.found span{color:var(--soft)}
+.terms{margin:0;columns:2;column-gap:56px}.terms>div{break-inside:avoid;padding:12px 0;border-top:1px solid var(--line)}
+.terms dt{font-weight:800}.terms dd{margin:2px 0 0}
+
+@media(max-width:900px){.guide{grid-template-columns:minmax(0,1fr)}.guide nav{position:static}.use{grid-template-columns:minmax(0,1fr)}.styles{grid-template-columns:repeat(2,minmax(0,1fr))}.play,.mapwrap{grid-template-columns:minmax(0,1fr)}.path li{grid-template-columns:minmax(0,1fr) 100px}.path .links{grid-column:1/-1;grid-row:2}}
 @media(max-width:640px){
+  .terms{columns:1}.table th,.table td{min-width:112px}
   .band.hero{grid-template-columns:minmax(0,1fr);padding-top:0;min-height:0}.hero .say{padding-block:28px 0}.hero .pic{position:relative;inset:auto;margin-inline:-16px}.hero canvas{height:350px}.stage canvas{height:340px}
   .two,.about,footer{grid-template-columns:minmax(0,1fr)}.styles{gap:10px}.styles div{padding:10px}.styles p{font-size:14px}
-  .top{height:auto;flex-wrap:wrap;gap:0}.logo{padding:8px 0 2px}.top nav{width:100%;margin-inline:-10px}.top nav a{line-height:44px;padding:0 10px}
+  .top{height:auto;flex-wrap:wrap;gap:0}.logo{padding:8px 0 2px}.top nav{width:100%;margin-inline:-10px}.top nav a{line-height:44px;padding:0 9px;font-size:15px}
   .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.grid .card div{padding:10px}.grid .card h3{font-size:24px}.grid .card p{font-size:14px}
   .map{height:690px}.node{font-size:13px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}

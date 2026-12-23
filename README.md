@@ -1,6 +1,6 @@
 # Cornerwork
 
-An interactive site for learning MMA: 10 positions and 39 moves, each animated in 3D with steps, counters and follow-ups.
+An interactive site for learning MMA: 10 positions and 39 moves, each animated in 3D with steps, drills, counters and follow-ups, plus 22 written guides and a glossary.
 
 Live: https://cornerwork-mma.lulz.workers.dev
 
@@ -15,6 +15,7 @@ Add `?figures=simple` before the `#` in the URL to see the simple mannequin figu
 ## Files
 
 - `js/moves.js`: every position and move, with its text and keyframes
+- `js/learn.js`: written guides, glossary and practice notes for each move
 - `js/rig.js`: poses, limb solving, body contact and drawing
 - `js/body.js`, `js/body-data.js`: the fighters' bodies, hair and tattoos (colours and options are `look` in `js/rig.js`)
 - `js/sound.js`: sound effects, synthesised in the browser
