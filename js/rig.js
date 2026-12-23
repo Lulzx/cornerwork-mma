@@ -42,22 +42,43 @@ const Rig = (() => {
     const b = Math.min(back, most); return V.mad(root, V.add(V.mul(V.norm(side), Math.sqrt(1 - b * b)), V.mul(J.cf, -b)), l);
   }
   const grips = (k, f) => typeof k[f] === 'string' || typeof k[f][0] === 'string' ? 1 : 0;
+  /* Joint angles as a clinician measures them, in degrees. Ranges follow the CDC's reference values for men aged 20-44 (hip
+     flexion 130 and extension 17, knee 138, elbow 145, ankle 13 up and 55 down) with room for a loaded, trained joint. */
+  const turned = (a, b, ax) => Math.atan2(V.dot(V.cross(a, b), ax), V.dot(a, b)) / RAD, past = (x, lo, hi) => Math.max(0, x - hi, lo - x) / 40;
+  function hipAngles(J, s, th, sh) { // bend forward, then out to the side, then turn: out is positive
+    const f = Math.atan2(V.dot(th, J.pf), -V.dot(th, J.up)), front = V.add(V.mul(J.pf, Math.cos(f)), V.mul(J.up, Math.sin(f)));
+    return [f < -1.9 ? f / RAD + 360 : f / RAD, Math.asin(clamp(V.dot(th, J.pr) * s, -1, 1)) / RAD, turned(front, V.ortho(V.mul(sh, -1), th), th) * s];
+  }
+  function armAngles(J, s, ua, fa) { // behind the body, out to the side, and turn: out is positive
+    const dn = V.mul(J.up, -1), c = V.cross(dn, ua), d = V.dot(dn, ua), z = d < -.95 ? J.cf : V.add(V.add(V.mul(J.cf, d), V.cross(c, J.cf)), V.mul(c, V.dot(c, J.cf) / (1 + d)));
+    return [Math.asin(clamp(-V.dot(ua, J.cf), -1, 1)) / RAD, Math.asin(clamp(V.dot(ua, J.cr) * s, -1, 1)) / RAD, turned(V.ortho(z, ua), V.ortho(fa, ua), ua) * s, d];
+  }
   // How far a bent limb is outside its joint's range, 0 when comfortable. m: elbow or knee position, p: the way it points
-  function strainArm(J, s, S, m, p) { const u = V.norm(V.sub(m, S)), f = V.dot(u, J.cf), out = V.dot(u, J.cr) * s; return Math.max(0, -f - .6) * 3 + Math.max(0, -out - .15) * clamp(.35 - f, 0, 1) * 2 + Math.max(0, -V.dot(p, J.cr) * s - .55) * 2 + Math.max(0, V.dot(p, J.up) - .8) * 2; }
-  function strainLeg(J, s, S, m, end) { const u = V.norm(V.sub(m, S)), sh = V.sub(end, m), fr = V.ortho(V.mul(sh, -1), u), nat = V.ortho(V.add(V.add(J.pf, V.mul(J.up, Math.max(0, V.dot(u, J.pf)) * 2)), V.mul(J.pr, .15 * s)), u); return Math.max(0, .45 - V.dot(fr, nat)) * 2 + Math.max(0, -V.dot(u, J.pf) - .5) * 2 + Math.max(0, -V.dot(u, J.pr) * s - .45) * 1.5; }
+  function strainArm(J, s, S, m, end, p) { const ua = V.norm(V.sub(m, S)), fa = V.norm(V.sub(end, m)), [back, out, rot, d] = armAngles(J, s, ua, fa), bent = clamp((.97 - V.dot(ua, fa)) * 4, 0, 1); return past(back, -999, 50) * 2 + past(out, -40, 999) * 2 + past(rot, -78, 88) * bent * clamp((d + .7) * 3, 0, 1) * 1.6 + Math.max(0, V.dot(p, J.up) - .8) * 2; }
+  function strainLeg(J, s, S, m, end) { const th = V.norm(V.sub(m, S)), sh = V.norm(V.sub(end, m)), [flex, out, rot] = hipAngles(J, s, th, sh), bent = clamp((.97 - V.dot(th, sh)) * 4, 0, 1); return past(flex, -18, 128) * 2 + past(out, -20, 48) * 2 + past(rot, -36, 55) * bent * 1.8; }
   // the least change to where the elbow or knee points that brings the limb back into range
-  function comfort(J, s, leg, S, end, l1, l2, want, last) {
+  function comfort(J, s, leg, S, end, l1, l2, want, last, extra) {
     const d = V.norm(V.sub(end, S)), side = V.cross(d, want); let best = want, low = 1e9;
-    for (let i = -17; i <= 18; i++) { const t = i * 10 * RAD, p = V.add(V.mul(want, Math.cos(t)), V.mul(side, Math.sin(t))), r = ik(S, end, l1, l2, p, .02), c = (leg ? strainLeg(J, s, S, r.mid, r.end) : strainArm(J, s, S, r.mid, p)) + Math.abs(t) * .16 + (last ? (1 - V.dot(p, last)) * .12 : 0) + Math.max(0, .05 - r.mid[1]) * 12; if (c < low) { low = c; best = p; } }
+    for (let i = -17; i <= 18; i++) { const t = i * 10 * RAD, p = V.add(V.mul(want, Math.cos(t)), V.mul(side, Math.sin(t))), r = ik(S, end, l1, l2, p, .02), c = (leg ? strainLeg(J, s, S, r.mid, r.end) : strainArm(J, s, S, r.mid, r.end, p)) + Math.abs(t) * .16 + (last ? (1 - V.dot(p, last)) * .12 : 0) + Math.max(0, .05 - r.mid[1]) * 12 + (extra ? extra(r.mid, r.end) : 0); if (c < low) { low = c; best = p; } }
     return best;
   }
-  // an ankle points and flexes, and hardly twists
+  /* An ankle points and flexes, and hardly twists. A planted foot whose shin leans too far lifts its heel and rolls onto the
+     ball; a kneeling foot lies on its instep with the ankle held clear of the mat. */
   function ankle(J, s) {
-    const a = J[s + 'a'], sd = V.norm(V.sub(a, J[s + 'k'])), fr = V.ortho(J[s + 'kp'], sd); let t = J[s + 't']; const along = V.dot(t, sd); let flat = V.mad(t, sd, -along);
-    const n = V.len(flat); if (n > .02) flat = within(V.mul(flat, 1 / n), fr, 48); else flat = fr;
-    const an = clamp(Math.acos(clamp(along, -1, 1)), 24 * RAD, 118 * RAD); t = V.add(V.mul(sd, Math.cos(an)), V.mul(flat, Math.sin(an)));
-    const dip = -(Math.max(a[1], .075) - .07) / .2; if (t[1] < dip) { const g = Math.sqrt(1 - dip * dip) / (Math.hypot(t[0], t[2]) || 1); t = [t[0] * g, dip, t[2] * g]; }
-    J[s + 't'] = t; J[s + 'sole'] = V.ortho(J[s + 'sole'], t); J[s + 'ball'] = V.mad(a, t, .12);
+    const H = J[s + 'hip'], l1 = V.len(V.sub(J[s + 'k'], H)), l2 = V.len(V.sub(J[s + 'a'], J[s + 'k'])), want = J[s + 't'], ball = V.mad(J[s + 'a'], want, .12), y0 = J[s + 'a'][1]; let t = want, sole = J[s + 'sole'], heel = 0;
+    for (let q = 0; q < 4; q++) {
+      const a = J[s + 'a'], sd = V.norm(V.sub(a, J[s + 'k'])), fr = V.ortho(J[s + 'kp'], sd), along = V.dot(want, sd), low = clamp((.17 - y0) / .05, 0, 1); let flat = V.mad(want, sd, -along);
+      const n = V.len(flat); if (n > .02) flat = within(V.mul(flat, 1 / n), fr, 42); else flat = fr;
+      const an = clamp(Math.acos(clamp(along, -1, 1)), 29 * RAD, (110 + 18 * low) * RAD); t = V.add(V.mul(sd, Math.cos(an)), V.mul(flat, Math.sin(an)));
+      sole = V.ortho(V.ortho(V.mul(sd, -1), t), t); // top of the foot faces the shin
+      const over = sole[1] < -.1, need = over ? .045 + .14 * Math.max(0, -t[1]) : .07 * Math.max(.3, sole[1]) + .13 * Math.max(0, -t[1]); heel = over ? 0 : clamp(-t[1], 0, .8) * low;
+      if (a[1] >= need - .002) break;
+      let to = [a[0], need, a[2]]; if (heel > .05) to = [ball[0] - t[0] * .12, need, ball[2] - t[2] * .12];
+      const r = ik(H, to, l1, l2, J[s + 'kp'], .02); J[s + 'k'] = [r.mid[0], Math.max(.055, r.mid[1]), r.mid[2]]; J[s + 'a'] = r.end; J[s + 'kp'] = r.pole;
+    }
+    const a = J[s + 'a'], dip = -Math.max(0, a[1] - .02) / .14; if (t[1] < dip) { const g = Math.sqrt(1 - dip * dip) / (Math.hypot(t[0], t[2]) || 1); t = [t[0] * g, dip, t[2] * g]; }
+    J[s + 't'] = t; J[s + 'sole'] = V.ortho(sole, t); J[s + 'ball'] = V.mad(a, t, .12); J[s + 'toe'] = clamp(heel * 1.1 - Math.max(0, a[1] - .2) * 6, 0, .8); // toes bend up when the heel lifts
+    J[s + 'thigh'] = V.lerp(H, J[s + 'k'], .62); J[s + 'calf'] = V.lerp(J[s + 'k'], a, .4);
   }
 
   function ik(root, target, l1, l2, pole, least = Math.abs(l1 - l2) + .06) {
@@ -85,6 +106,7 @@ const Rig = (() => {
     };
     const P = {};
     for (const f of POINTS) P[f] = V.lerp(point(k0, f), point(k1, f), E[f] ?? e);
+    if (k1.via && k0 !== k1) for (const f in k1.via) P[f] = V.mad(P[f], k1.via[f], Math.sin(Math.PI * (E[f] ?? e))); // the way round the other body on the way to this pose
     if (P.neck[1] > 1) for (const f of ['lf', 'rf']) { const a = point(k0, f), b = point(k1, f), d = Math.hypot(a[0] - b[0], a[2] - b[2]); if (d > .06 && a[1] < .13 && b[1] < .13) P[f][1] += Math.min(.07, d * .22) * Math.sin(Math.PI * e); } // a step leaves the mat
     const dir = (f, def) => turnTo(k0[f] || def, k1[f] || def, f === 'pf' ? E.hip : f === 'cf' || f === 'look' ? E.neck : e);
     const J = {};
@@ -373,7 +395,8 @@ const Rig = (() => {
     ['lhip', 'lk', 0, 7, .09], ['rhip', 'rk', 0, 8, .09], ['lk', 'la', 7, 9, .055], ['rk', 'ra', 8, 10, .055], ['la', 'lball', 9, 9, .035], ['ra', 'rball', 10, 10, .035]];
   const BONES = [[0, 1], [1, 2], [3, 5], [4, 6], [7, 9], [8, 10]], ROOTED = [['ls', 1, 3], ['rs', 1, 4], ['lhip', 0, 7], ['rhip', 0, 8]];
   const FOLDS = [[1, 5, FOLD.arm, 0], [1, 6, FOLD.arm, 1], [0, 9, FOLD.leg, 2], [0, 10, FOLD.leg, 3]];
-  const GIVE = [.3, .3, .5, 1, 1, 1, 1, .9, .9, 1, 1], SOFT = .012;
+  const GIVE = [.3, .3, .5, 1, 1, 1, 1, .9, .9, 1, 1], SOFT = .012,
+    LEASH = [.14, .16, .19, .24, .24, .27, .27, .21, .21, .28, .28]; // how far contact may move each point from the pose, so bodies that cross are not dragged along
   const body = (J, c) => { // flat copy: points then capsule ends relative to their point
     const p = new Float64Array(N * 3), ends = new Float64Array(CAPS.length * 6), root = new Float64Array(12), len = [];
     PTS.forEach((n, i) => { for (let k = 0; k < 3; k++) p[i * 3 + k] = J[n][k]; });
@@ -382,7 +405,7 @@ const Rig = (() => {
     const bl = BONES.map(([i, j]) => V.len(V.sub(J[PTS[i]], J[PTS[j]]))), w = GIVE.slice();
     if (J.la[1] < .13) w[9] = .2; if (J.ra[1] < .13) w[10] = .2;
     if (c) for (let i = 0; i < p.length; i++) p[i] += c[i];
-    return { p, ends, root, len, bl, w, cf: J.cf };
+    return { p, ends, root, len, bl, w, cf: J.cf, home: c && c.home ? p.map((v, i) => J[PTS[Math.floor(i / 3)]][i % 3] + c.home[i]) : null };
   };
   const clo = new Float64Array(8); // closest points of two segments: s, t, normal xyz, distance
   function closest(ax, ay, az, bx, by, bz, cx, cy, cz, dx, dy, dz) {
@@ -421,6 +444,7 @@ const Rig = (() => {
       for (const F of [A, B]) {
         own(F, (i, j, d) => { any = true; const s = clo[0], t = clo[1], l = clo[5] || 1; let x = clo[2] / l, y = clo[3] / l, z = clo[4] / l; const back = j ? 0 : -(x * F.cf[0] + y * F.cf[1] + z * F.cf[2]); if (back > -.2) { const g = back + .5; x += F.cf[0] * g; y += F.cf[1] * g; z += F.cf[2] * g; const q = Math.hypot(x, y, z) || 1; x /= q; y /= q; z /= q; } // an arm comes round to the front of its own chest, never out of the back
           const k = .7 / (ease(F, i, s) + ease(F, j, t)); shove(F, i, s, x, y, z, d, k); shove(F, j, t, x, y, z, -d, k); });
+        if (F.home) for (let i = 0; i < N; i++) { const p = F.p, h = F.home, q = i * 3, x = p[q] - h[q], y = p[q + 1] - h[q + 1], z = p[q + 2] - h[q + 2], l = Math.hypot(x, y, z); if (l > LEASH[i]) { const k = LEASH[i] / l; p[q] = h[q] + x * k; p[q + 1] = h[q + 1] + y * k; p[q + 2] = h[q + 2] + z * k; } }
         for (let r = 0; r < 2; r++) { BONES.forEach(([i, j], q) => rod(F, i, j, F.bl[q])); ROOTED.forEach(([, i, j], q) => rod(F, i, j, F.len[q], q)); }
         FOLDS.forEach(([i, j, L, off]) => { const p = F.p, o = off * 3, x = p[j * 3] - p[i * 3] - F.root[o], y = p[j * 3 + 1] - p[i * 3 + 1] - F.root[o + 1], z = p[j * 3 + 2] - p[i * 3 + 2] - F.root[o + 2]; if (x * x + y * y + z * z < L * L) rod(F, i, j, L, off); });
         for (let i = 0; i < N; i++) { const m = i === 0 ? .12 : i === 1 ? .13 : i === 2 ? .11 : i < 9 ? .05 : .075; if (F.p[i * 3 + 1] < m) F.p[i * 3 + 1] = m; }
@@ -469,7 +493,7 @@ const Rig = (() => {
     while (w.S.length < n) { const t = w.S.length * 1000 / HZ, S = posed(clip, t, 0); turnLimbs(S, clip, t); w.S.push(S); if (late()) return false; }
     if (!w.o) w.o = weigh(clip, w.S);
     while (w.i < n) {
-      const i = w.i, S = w.S[i], begin = (L, o) => { const c = new Float64Array(M), p = L[i - 1]; for (let q = 0; q < M; q++) c[q] = o[i * M + q] + (p ? (p[q] - o[(i - 1) * M + q]) * .95 : 0); return c; }, A0 = body(S.A), B0 = body(S.B);
+      const i = w.i, S = w.S[i], begin = (L, o) => { const c = new Float64Array(M), p = L[i - 1]; for (let q = 0; q < M; q++) c[q] = o[i * M + q] + (p ? (p[q] - o[(i - 1) * M + q]) * .95 : 0); c.home = o.subarray(i * M, (i + 1) * M); return c; }, A0 = body(S.A), B0 = body(S.B);
       const A = body(S.A, begin(w.a, w.o[0])), B = body(S.B, begin(w.b, w.o[1])); A.free = S.s.k.free; separate(A, B); if (!i) for (let q = 0; q < 3; q++) separate(A, B);
       w.a.push(A.p.map((v, q) => v - A0.p[q])); w.b.push(B.p.map((v, q) => v - B0.p[q])); w.i++; if (late() && w.i < n) return false;
     }
@@ -502,11 +526,18 @@ const Rig = (() => {
     clip.turns = ['A', 'B'].map(w => {
       const J = i => all[i][w], pf = about(n, i => J(i).up, i => J(i).pf, 13), cf = about(n, i => J(i).up, i => J(i).cf, 13), h = all.map((_, i) => J(i).hu);
       for (let i = 1; i < n; i++) h[i] = within(h[i], h[i - 1], 8); for (let i = n - 2; i >= 0; i--) h[i] = within(h[i], h[i + 1], 8);
-      const hu = h.map((_, i) => V.norm(blur(q => h[q], i))), hf = about(n, i => hu[i], i => J(i).hf, 13); return pf.map((v, i) => ({ pf: v, cf: cf[i], hu: hu[i], hf: hf[i] }));
+      const hu = h.map((_, i) => V.norm(blur(q => h[q], i))), hf = about(n, i => hu[i], i => J(i).hf, 13);
+      const c = about(n, i => J(i).up, i => within(cf[i], pf[i], 44), 13), u = hu.map((v, i) => within(v, J(i).up, 55)), f = about(n, i => u[i], i => within(V.ortho(hf[i], u[i]), V.ortho(c[i], u[i]), 74), 13); // the spine twists about 45 degrees, the neck about 80
+      return pf.map((v, i) => ({ pf: v, cf: c[i], hu: u[i], hf: f[i] }));
     });
   }
   // Last, take out sudden kinks: where a limb changes speed faster than muscle could manage, its path is blended with a smoothed
   // one. The limb that lands a strike is left alone around the hit.
+  // a pose can set an elbow or knee by hand (an arm wrapped round a neck, a knee closed over an ankle): `set` names the joint, and a rolled shoulder implies its elbow
+  const pinned = (clip, i, me, s, m) => { const { p, k, e } = sample(clip, i * 1000 / HZ), P = (e > .5 ? k : p)[me]; return !!(m === 'e' && P[s + 'sh'] || P.set && P.set.includes(s + m)); };
+  function inside(foe, S, m, end, r) { // how deep a bent limb sits in the other body, in metres
+    let sum = 0; for (const [a, b, , , R] of CAPS) { const x = foe[a], y = foe[b]; for (const [p, q] of [[S, m], [m, end]]) { closest(...p, ...q, ...x, ...y); sum += Math.max(0, r + R - SOFT - clo[5]); } } return sum;
+  }
   function soften(list, foe, clip, me) {
     const n = list.length, R = 6, hits = clip.keys.map((k, i) => k.hit && clip.p !== 'submission' && k.hit[0] !== me ? [clip.marks[i].b / 1000 * HZ, k.hit.slice(2)] : null).filter(Boolean);
     const G = [.02, .05, .09, .13, .16, .18, .16, .13, .09, .05, .02].map((v, i, a) => v / a.reduce((x, y) => x + y));
@@ -516,8 +547,10 @@ const Rig = (() => {
       const calm = i => hits.reduce((c, [f, at]) => { if (Math.abs(f - i) > 14) return c; const h = clamp(Math.round(f), 0, n - 1), T = foe[h][at], near = q => Math.min(V.len(V.sub(list[h][q[0] + q[3]], T)), V.len(V.sub(list[h][q[0] + q[2]], T))), mine = near([s, a, m, e]); return LIMBS.some(q => near(q) < mine - .001) ? c : Math.min(c, clamp((Math.abs(f - i) - 6) / 8, 0, 1)); }, 1);
       for (let i = 0; i < n; i++) { let k = 0; for (let q = -R; q <= R; q++) k = Math.max(k, kink[clamp(i + q, 0, n - 1)] * (1 - Math.abs(q) / (R + 1))); need[i] = clamp((k - 2.5) / 5, 0, 1) * calm(i); }
       const mean = (L, i) => G.reduce((o, k, q) => V.mad(o, L[clamp(i + q - 5, 0, n - 1)], k), [0, 0, 0]), arm = E.map((v, i) => V.sub(v, S[i])), res = [];
-      const way = arm.map((v, i) => need[i] < .01 ? v : V.lerp(v, mean(arm, i), need[i])), line = way.map(V.norm), pole = about(n, i => line[i], i => P[i], m === 'k' ? 15 : 11);
-      for (let i = 0; i < n; i++) res.push(ik(S[i], V.add(S[i], way[i]), V.len(V.sub(M[i], S[i])), V.len(V.sub(E[i], M[i])), pole[i], .02));
+      const way = arm.map((v, i) => need[i] < .01 ? v : V.lerp(v, mean(arm, i), need[i])), line = way.map(V.norm), B = BUILD[me], l1 = m === 'k' ? B.th : B.ua, l2 = m === 'k' ? B.sh : B.fa, g = s === 'l' ? -1 : 1;
+      const easy = P.map((p, i) => { const J = list[i], end = V.add(S[i], way[i]), r = ik(S[i], end, l1, l2, V.ortho(p, line[i]), .02), out = m === 'k' ? strainLeg(J, g, S[i], r.mid, r.end) : strainArm(J, g, S[i], r.mid, r.end, r.pole); const w = m === 'k' ? .07 : .045; return out < .1 || pinned(clip, i, me, s, m) ? p : comfort(J, g, m === 'k', S[i], end, l1, l2, V.ortho(p, line[i]), i ? P[i - 1] : null, (a, b) => inside(foe[i], S[i], a, b, w) * 14); }); // contact may have turned the joint past its range
+      const pole = about(n, i => line[i], i => easy[i], m === 'k' ? 15 : 13);
+      for (let i = 0; i < n; i++) res.push(ik(S[i], V.add(S[i], way[i]), l1, l2, pole[i], m === 'k' ? FOLD.leg : FOLD.arm));
       res.forEach((r, i) => { const J = list[i], leg = m === 'k'; J[s + m] = [r.mid[0], Math.max(r.mid[1], leg ? .06 : .05), r.mid[2]]; J[s + m + 'p'] = r.pole; J[s + e] = [r.end[0], Math.max(r.end[1], leg ? .075 : .05), r.end[2]];
         if (leg) { J[s + 'ball'] = V.mad(J[s + 'a'], J[s + 't'], .12); J[s + 'thigh'] = V.lerp(J[s + a], J[s + m], .62); J[s + 'calf'] = V.lerp(J[s + m], J[s + e], .4); } else J[s + 'fist'] = V.mad(J[s + e], V.norm(V.sub(J[s + e], J[s + m])), .07); });
     });
@@ -525,7 +558,7 @@ const Rig = (() => {
   function steady(clip) {
     const n = Math.ceil(clip.total / 1000 * HZ) + 2, raw = [new Float32Array(n * 12), new Float32Array(n * 12)], last = [[], []];
     for (let i = 0; i < n; i++) { const S = posed(clip, i * 1000 / HZ, 0); [S.A, S.B].forEach((J, w) => { LIMBS.forEach(([s, a, m, e, g], q) => {
-      const d = V.norm(V.sub(J[s + e], J[s + a])), bent = V.len(V.sub(J[s + e], J[s + a])) / (q < 2 ? L.ua + L.fa : L.th + L.sh), p = last[w][q] = comfort(J, g, q > 1, J[s + a], J[s + e], V.len(V.sub(J[s + m], J[s + a])), V.len(V.sub(J[s + e], J[s + m])), J[s + m + 'p'], last[w][q]), k = .15 + clamp((1 - bent) * 12, 0, 1); for (let x = 0; x < 3; x++) raw[w][i * 12 + q * 3 + x] = p[x] * k; }); }); } // a nearly straight limb says little about where its joint points
+      const d = V.norm(V.sub(J[s + e], J[s + a])), bent = V.len(V.sub(J[s + e], J[s + a])) / (q < 2 ? L.ua + L.fa : L.th + L.sh), p = last[w][q] = pinned(clip, i, w ? 'b' : 'a', s, m) ? V.norm(J[s + m + 'p']) : comfort(J, g, q > 1, J[s + a], J[s + e], V.len(V.sub(J[s + m], J[s + a])), V.len(V.sub(J[s + e], J[s + m])), J[s + m + 'p'], last[w][q]), k = .15 + clamp((1 - bent) * 12, 0, 1); for (let x = 0; x < 3; x++) raw[w][i * 12 + q * 3 + x] = p[x] * k; }); }); } // a nearly straight limb says little about where its joint points
     const cap = 11, step = (R, i, j) => { for (let q = 0; q < 4; q++) { const at = f => [0, 1, 2].map(x => R[f * 12 + q * 3 + x]), v = at(i), k = V.len(v), p = within(V.mul(v, 1 / k), V.norm(at(j)), cap); for (let x = 0; x < 3; x++) R[i * 12 + q * 3 + x] = p[x] * k; } };
     for (const R of raw) { for (let i = 1; i < n; i++) step(R, i, i - 1); for (let i = n - 2; i >= 0; i--) step(R, i, i + 1); }
     const K = [.03, .05, .08, .11, .14, .18, .14, .11, .08, .05, .03]; clip.poles = raw.map(R => { const out = new Float32Array(R.length); for (let i = 0; i < n; i++) for (let q = 0; q < 11; q++) { const s = clamp(i + q - 5, 0, n - 1) * 12; for (let x = 0; x < 12; x++) out[i * 12 + x] += R[s + x] * K[q]; } return out; });
