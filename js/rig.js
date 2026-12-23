@@ -357,15 +357,21 @@ const Rig = (() => {
   /* ---------- clips ---------- */
   const EASE = { smooth: t => t * t * (3 - 2 * t), snap: t => t * t * (1.6 - .6 * t), out: t => 1 - (1 - t) ** 2.2, fall: t => t ** 1.7 };
   function timing(clip) { // [{t0 arrive start, t1 arrive end, t2 hold end}]
-    let t = 0; clip.marks = clip.keys.map((k, i) => { const a = t, b = a + (i ? k.d : 0); t = b + k.h; return { a, b, c: t }; }); clip.total = t; return clip;
+    let t = 0; clip.marks = clip.keys.map((k, i) => { const a = t, b = a + (i ? k.d : 0); t = b + k.h; return { a, b, c: t }; }); clip.total = t;
+    // a pose marked `go` is only passed through, as when a body is falling: its speed carries across instead of stopping there. on: speed at the start and end of the way in, against the average
+    const far = (p, k) => ['hip', 'neck'].map(j => V.sub(k.b[j], p.b[j])).flat();
+    clip.keys.forEach((k, i) => { k.on = null; }); clip.keys.forEach((k, i) => {
+      const q = clip.keys[i + 1]; if (!k.go || !q || !i) return; const d1 = far(clip.keys[i - 1], k), d2 = far(k, q), l1 = Math.hypot(...d1) || 1e-6, l2 = Math.hypot(...d2) || 1e-6, same = Math.max(0, d1.reduce((s, x, n) => s + x * d2[n], 0) / l1 / l2), v1 = l1 / k.d, v2 = l2 / q.d, v = Math.min((v1 + v2) / 2, v1 * 2, v2 * 1.6) * same;
+      k.on = [k.on ? k.on[0] : 0, v / v1]; q.on = [v / v2, q.e === 'fall' ? 1.7 : 0]; });
+    return clip;
   }
   function sample(clip, t) {
     if (!clip.marks) timing(clip);
     t = clamp(t, 0, clip.total); const n = clip.keys.length; let i = 0;
     while (i < n - 1 && t >= clip.marks[i].c) i++;
     const m = clip.marks[i], k = clip.keys[i], p = clip.keys[Math.max(0, i - 1)];
-    const e = t >= m.b || m.b === m.a ? 1 : (EASE[k.e] || EASE.smooth)((t - m.a) / (m.b - m.a));
-    const u = t >= m.b || m.b === m.a ? 1 : (t - m.a) / (m.b - m.a), f = EASE[k.e] || EASE.smooth, lead = k.e === 'fall' ? 0 : k.e === 'snap' ? .2 : .1, by = l => f(Math.min(1, u / (1 - l)));
+    const f = k.on ? t => ((k.on[0] + k.on[1] - 2) * t + 3 - 2 * k.on[0] - k.on[1]) * t * t + k.on[0] * t : EASE[k.e] || EASE.smooth, e = t >= m.b || m.b === m.a ? 1 : f((t - m.a) / (m.b - m.a));
+    const u = t >= m.b || m.b === m.a ? 1 : (t - m.a) / (m.b - m.a), lead = k.e === 'fall' || k.on ? 0 : k.e === 'snap' ? .2 : .1, by = l => f(Math.min(1, u / (1 - l)));
     return { i, p, k, e, parts: { hip: by(lead), neck: by(lead * .55), limb: e }, since: t - m.b };
   }
   // Feet turn smoothly from one keyframe's angle to the next (as quaternions). Working the ankle out
