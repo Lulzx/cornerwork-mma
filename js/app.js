@@ -17,7 +17,7 @@ function size(cv) { const r = Math.min(devicePixelRatio || 1, 2), w = Math.round
 const still = m => { // the most telling moment of a move
   const i = m.keys.findIndex(k => k.hit);
   if (m.p === 'submission') return m.total;
-  if (i >= 0) return m.marks[i].b + 90;
+  if (i >= 0) return m.marks[i].b + Math.min(90, m.keys[i].h - 5);
   if (m.p === 'takedown') return m.marks[Math.max(1, m.keys.length - 2)].b;
   return m.marks[m.p === 'position' ? (m.id === 'stance' ? 0 : 1) : Math.max(1, m.keys.length - 2)].b;
 };
@@ -105,20 +105,21 @@ function stage(clip, onstep) {
   const cv = $('#stage'), scrub = $('#scrub'), v = { cv, clip, t: 0, az: clip.cam[0], el: clip.cam[1], zoom: 1, near: 1, speed: 1, play: !calm, dirty: true, sound: true };
   if (!simple && MOVES[clip.id] === clip) { const far = a => Rig.frame(clip, ...clip.cam, a).d; cv.classList.add('wait'); cv.style.background = `var(--mat) url(img/${clip.id}.webp) center/auto ${100 * far(4 / 3) / far(cv.clientWidth / cv.clientHeight || 4 / 3)}% no-repeat`; } // the ready-made picture, at the size the camera will draw it, until the first frame is ready
   let step = -1; const marks = () => v.clip.keys.map((k, i) => ({ k, i })).filter(x => x.k.t);
-  const setPlay = p => { v.play = p; v.dirty = true; const b = $('#toggle'); b.innerHTML = p ? ICON.pause : ICON.play; b.setAttribute('aria-label', p ? 'Pause' : 'Play'); };
+  const setPlay = p => { v.play = p; if (p) v.pick = null; v.dirty = true; const b = $('#toggle'); b.innerHTML = p ? ICON.pause : ICON.play; b.setAttribute('aria-label', p ? 'Pause' : 'Play'); };
   const ticks = () => { $('#ticks').innerHTML = marks().map(({ i }) => { const p = v.clip.marks[i].b / v.clip.total; return `<i style="left:calc(9px + (100% - 18px) * ${p.toFixed(4)})"></i>`; }).join(''); };
-  v.go = i => { const m = v.clip.marks[i]; v.t = Math.max(0, Math.min(m.b + 1, m.c - .5)); setPlay(false); }; // stay inside the step even when it has no hold
+  v.go = i => { v.pick = i; const m = v.clip.marks[i]; v.t = Math.max(0, Math.min(m.b + 1, m.c - .5)); setPlay(false); }; // stay inside the step even when it has no hold
   const jump = d => { const ms = marks(), cur = ms.findIndex(x => x.i >= step), n = (Math.max(0, cur) + d + ms.length) % ms.length; v.go(ms[n].i); };
   v.onframe = () => {
     if (document.activeElement !== scrub || v.play) scrub.value = Math.min(1000, v.t / v.clip.total * 1000);
     let i = 0; const ks = v.clip.keys; while (i < ks.length - 1 && v.t >= v.clip.marks[i].c) i++; while (i < ks.length - 1 && !ks[i].t) i++; while (i && !ks[i].t) i--;
+    if (v.pick == null) for (let q = i; q-- > 0;) if (ks[q].say && v.t < v.clip.marks[q].c + ks[q].say) { i = q; break; } // time to read about a blow that is already over
     if (i !== step) { step = i; const c = $('.cap'); if (c) c.innerHTML = onstep && ks[i].t ? `<b>${ks[i].t}</b> ${ks[i].x || ''}` : ''; onstep && onstep(i, ks[i]); } // on a phone the caption keeps the words beside the picture
   };
   v.load = c => { v.clip = c; v.t = 0; v.az = c.cam[0]; v.el = c.cam[1]; v.to = null; v.poi = null; closer(1); step = -1; ticks(); setPlay(!calm); };
   const closer = z => { v.near = Math.max(.3, Math.min(1, z)); v.dirty = true; $('#nearer').disabled = v.near <= .3; $('#further').disabled = v.near >= 1; };
   $('#nearer').onclick = () => closer(v.near * .7); $('#further').onclick = () => closer(v.near / .7 > .95 ? 1 : v.near / .7);
   cv.onwheel = e => { if (e.ctrlKey) { e.preventDefault(); closer(v.near * Math.exp(e.deltaY * .01)); } }; // a pinch on a trackpad arrives as ctrl and wheel; plain scrolling still scrolls the page
-  scrub.oninput = () => { setPlay(false); v.t = scrub.value / 1000 * v.clip.total; };
+  scrub.oninput = () => { v.pick = null; setPlay(false); v.t = scrub.value / 1000 * v.clip.total; };
   $('#toggle').onclick = () => setPlay(!v.play); $('#prev').onclick = () => jump(-1); $('#next').onclick = () => jump(1);
   $$('[data-speed]').forEach(b => b.onclick = () => { v.speed = +b.dataset.speed; $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (!v.play) setPlay(true); });
   $$('[data-angle]').forEach(b => b.onclick = () => { const [az, el] = v.clip.cam; if (b.dataset.angle === '0') closer(1); v.to = { 0: { az, el }, top: { az, el: 82 }, back: { az: az + 180, el: Math.max(el, 12) } }[b.dataset.angle]; });
@@ -225,7 +226,7 @@ const LINKS = ['jab', 'cross', 'hook', 'uppercut', 'overhand', 'bodyhook', 'lowk
 let combo = ['jab', 'cross', 'hook', 'lowkick'];
 function chain(ids) { // join clips: skip each one's return to stance so strikes flow into each other
   const keys = [];
-  ids.forEach((id, n) => { const ks = MOVES[id].keys, end = n === ids.length - 1; ks.slice(n ? 1 : 0, end ? undefined : -1).forEach((k, i) => { const first = !i && n; keys.push({ ...k, of: n, src: id, t: k.t && MOVES[id].n, d: first ? Math.max(k.d, 230) : k.d, h: end ? k.h : Math.min(k.h, k.hit ? 150 : 90) }); }); });
+  ids.forEach((id, n) => { const ks = MOVES[id].keys, end = n === ids.length - 1; ks.slice(n ? 1 : 0, end ? undefined : -1).forEach((k, i) => { const first = !i && n; keys.push({ ...k, of: n, src: id, t: k.t && MOVES[id].n, d: first ? Math.max(k.d, 230) : k.d, h: end ? k.h : Math.min(k.h, k.hit ? 150 : 90), say: end ? k.say : 0 }); }); });
   keys[0] = { ...keys[0], h: 500 }; return Rig.timing({ id: 'c-' + ids.join('-'), keys, cam: [22, 9], p: 'strike' });
 }
 function combos() {

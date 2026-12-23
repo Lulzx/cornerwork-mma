@@ -355,7 +355,7 @@ const Rig = (() => {
   }
 
   /* ---------- clips ---------- */
-  const EASE = { smooth: t => t * t * (3 - 2 * t), snap: t => t * t * (1.6 - .6 * t), out: t => 1 - (1 - t) ** 2.2, fall: t => t ** 1.7 };
+  const EASE = { smooth: t => t * t * (3 - 2 * t), snap: t => t * t * (1.6 - .6 * t), out: t => 1 - (1 - t) ** 2.2, fall: t => t ** 1.7, back: t => 1 - (1 - t) ** 2 * (1 + .6 * t) };
   function timing(clip) { // [{t0 arrive start, t1 arrive end, t2 hold end}]
     let t = 0; clip.marks = clip.keys.map((k, i) => { const a = t, b = a + (i ? k.d : 0); t = b + k.h; return { a, b, c: t }; }); clip.total = t;
     // a pose marked `go` is only passed through, as when a body is falling: its speed carries across instead of stopping there. on: speed at the start and end of the way in, against the average
@@ -365,6 +365,7 @@ const Rig = (() => {
       k.on = [k.on ? k.on[0] : 0, v / v1]; q.on = [v / v2, q.e === 'fall' ? 1.7 : 0]; });
     return clip;
   }
+  const lately = (clip, i, t) => { while (i && !clip.keys[i].hit && t - clip.marks[i - 1].b < 450) i--; return { hit: clip.keys[i].hit, since: t - clip.marks[i].b, at: clip.marks[i].b }; }; // the blow being struck, or the one that has just landed: its mark and its sting outlast the touch
   function sample(clip, t) {
     if (!clip.marks) timing(clip);
     t = clamp(t, 0, clip.total); const n = clip.keys.length; let i = 0;
@@ -372,7 +373,7 @@ const Rig = (() => {
     const m = clip.marks[i], k = clip.keys[i], p = clip.keys[Math.max(0, i - 1)];
     const f = k.on ? t => ((k.on[0] + k.on[1] - 2) * t + 3 - 2 * k.on[0] - k.on[1]) * t * t + k.on[0] * t : EASE[k.e] || EASE.smooth, e = t >= m.b || m.b === m.a ? 1 : f((t - m.a) / (m.b - m.a));
     const u = t >= m.b || m.b === m.a ? 1 : (t - m.a) / (m.b - m.a), lead = k.e === 'fall' || k.on ? 0 : k.e === 'snap' ? .2 : .1, by = l => f(Math.min(1, u / (1 - l)));
-    return { i, p, k, e, parts: { hip: by(lead), neck: by(lead * .55), limb: e }, since: t - m.b };
+    return { i, p, k, e, parts: { hip: by(lead), neck: by(lead * .55), limb: e }, since: t - m.b, blow: lately(clip, i, t) };
   }
   // Feet turn smoothly from one keyframe's angle to the next (as quaternions). Working the ankle out
   // afresh on every frame made feet flip over whenever a shin passed close to the mat.
@@ -654,9 +655,9 @@ const Rig = (() => {
   // Carry a blow the last few centimetres to the skin. `land` on a key names the limb and the distance: the body leans in with it and every bone keeps its length.
   function land(list, clip, me) {
     clip.keys.forEach((key, q) => {
-      if (!key.land || key.hit[0] === me) return; const [tip, ...D] = key.land, f = Math.round(clip.marks[q].b / 1000 * HZ), leg = /k|a/.test(tip[1]), ease = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
+      if (!key.land || key.hit[0] === me) return; const [tip, ...D] = key.land, f = Math.round(clip.marks[q].b / 1000 * HZ), leg = /k|a/.test(tip[1]), back = key.say ? .6 : 1, ease = x => { x = clamp(x, 0, 1); return x * x * (3 - 2 * x); };
       list.forEach((J, i) => {
-        const w = i <= f ? ease((i - f + 12) / 12) : ease((f + 22 - i) / 18); if (w < .002) return;
+        const w = i <= f ? ease((i - f + 12) / 12) : ease((f + 4 + 18 * back - i) / (18 * back)); if (w < .002) return;
         const d = V.mul(D, w), M = N * 3, len = LIMBS.map(([s, a, m, e]) => [V.len(V.sub(J[s + m], J[s + a])), V.len(V.sub(J[s + e], J[s + m]))]), poles = LIMBS.map(([s, , m]) => J[s + m + 'p']);
         const move = (v, hip, up, end) => { const fix = new Float64Array(M * 2); [hip, up, up, 0, 0, up, up, 0, 0, 0, 0].forEach((k, p) => { if (['hip', 'neck', 'head', 'le', 're', 'lw', 'rw', 'lk', 'rk', 'la', 'ra'][p] === (tip[1] === 'k' ? tip[0] + 'a' : tip)) k = end; for (let x = 0; x < 3; x++) fix[p * 3 + x] = v[x] * k; }); shift(J, fix, 0, 0); };
         move(d, leg ? .7 : .45, leg ? .4 : 1.1, 1);
@@ -764,9 +765,9 @@ const Rig = (() => {
     const { A, B, s } = (view.clip.fix ? state : posed)(view.clip, view.t, view.clock || 0);
     // eyes blink every few seconds and squeeze shut when the head is hit or a hold bites; the mouth opens with it
     [[A, 'a', 0], [B, 'b', 2.3]].forEach(([J, me, ph]) => {
-      const c = (view.clock || 0) + ph, beat = (c + .9 * Math.sin(c * .37)) % 3.7, blink = view.clock ? clamp(1 - Math.abs(beat - .09) / .09, 0, 1) : 0, k = s.k, hold = view.clip.p === 'submission', mine = k.hit && k.hit[0] === me, on = clamp((s.since + 50) / 70, 0, 1);
-      const pain = !mine ? 0 : hold ? on * .85 : on * clamp((420 - s.since) / 160, 0, 1) * (/face|chin|ear|head|throat/.test(k.hit) ? 1 : .55);
-      J.shut = Math.max(blink, pain); J.gasp = Math.max(pain * .9, k.hit && !mine && !hold ? on * clamp((300 - s.since) / 150, 0, 1) * .4 : 0); // the one who strikes breathes out
+      const c = (view.clock || 0) + ph, beat = (c + .9 * Math.sin(c * .37)) % 3.7, blink = view.clock ? clamp(1 - Math.abs(beat - .09) / .09, 0, 1) : 0, k = s.blow, hold = view.clip.p === 'submission', mine = k.hit && k.hit[0] === me, on = clamp((k.since + 50) / 70, 0, 1);
+      const pain = !mine ? 0 : hold ? on * .85 : on * clamp((420 - k.since) / 160, 0, 1) * (/face|chin|ear|head|throat/.test(k.hit) ? 1 : .55);
+      J.shut = Math.max(blink, pain); J.gasp = Math.max(pain * .9, k.hit && !mine && !hold ? on * clamp((300 - k.since) / 150, 0, 1) * .4 : 0); // the one who strikes breathes out
     });
     // hands open to hold something or to post on the mat, and close to guard and to strike
     [[A, 'a'], [B, 'b']].forEach(([J, me]) => ['l', 'r'].forEach(q => {
@@ -783,10 +784,10 @@ const Rig = (() => {
     if (view.shift) camera.setViewOffset(w, h, -view.shift[0] * w, -view.shift[1] * h, w, h); else camera.clearViewOffset();
     camera.updateProjectionMatrix();
     star.visible = false;
-    if (s.k.hit && s.since > -40 && s.since < 320) {
-      const [who, j] = s.k.hit.split('.'), J = who === 'a' ? A : B, p = J[j];
+    if (s.blow.hit && s.blow.since > -40 && s.blow.since < 320) {
+      const [who, j] = s.blow.hit.split('.'), S = view.clip.fix && s.blow.since > 0 ? state(view.clip, s.blow.at) : { A, B }, p = S[who === 'a' ? 'A' : 'B'][j]; // the mark stays where the blow landed
       star.visible = !view.solo; star.position.set(p[0], p[1], p[2]); star.quaternion.copy(camera.quaternion); star.rotateZ(.3);
-      star.scale.setScalar((view.clip.p === 'submission' ? .45 : 1) * (.7 + .4 * EASE.out(clamp((s.since + 40) / 200, 0, 1)))); star.children.forEach(o => { o.material.opacity = clamp((320 - s.since) / 160, 0, 1); });
+      star.scale.setScalar((view.clip.p === 'submission' ? .45 : 1) * (.7 + .4 * EASE.out(clamp((s.blow.since + 40) / 200, 0, 1)))); star.children.forEach(o => { o.material.opacity = clamp((320 - s.blow.since) / 160, 0, 1); });
     }
     renderer.setClearColor(0, 0); renderer.render(scene, camera);
     const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
