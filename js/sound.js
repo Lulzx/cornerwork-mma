@@ -100,7 +100,7 @@ const Sound = (() => {
     });
     return clip.sfx = list.concat(landings(clip)).filter(e => e[0] >= 0).sort((a, b) => a[0] - b[0]);
   }
-  const fire = ([, fx, d, p, v], t, rate = 1) => fx === 'swing' ? swing(t, d / rate, p * Math.max(.55, Math.sqrt(rate)), v) : FX[fx](t, d / rate, p, v);
+  const fire = ([, fx, d, p, v], when, rate = 1) => { const t = Math.max(when, .1); return fx === 'swing' ? swing(t, d / rate, p * Math.max(.55, Math.sqrt(rate)), v) : FX[fx](t, d / rate, p, v); }; // a breath starts just before its blow, and nothing can be set before the sound clock's zero
   const CUES = { // the round timer: a struck ring bell, and the wooden clapper that warns of the last ten seconds
     bell: t => { noise(t, { f: 3800, q: .8, a: .0008, len: .02, v: .3 }); for (const [r, g, l] of [[.5, .12, 1.5], [1, .3, 1.7], [1.004, .16, 1.6], [2.01, .22, 1.1], [2.74, .16, .8], [4.1, .1, .5], [5.4, .06, .3]]) tone(t, { f: 660 * r, to: 659 * r, a: .001, len: l, v: g, send: .3 }); },
     clap: t => { noise(t, { f: 2300, q: 1.5, a: .0006, len: .03, v: .8 }); tone(t, { f: 1180, to: 1020, a: .0006, len: .045, v: .5, type: 'triangle' }); tone(t, { f: 640, to: 560, a: .0006, len: .05, v: .35 }); }
