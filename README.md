@@ -24,6 +24,21 @@ Add `?figures=simple` before the `#` in the URL to see the simple mannequin figu
 - `sw.js`, `site.webmanifest`: let the site work without a connection and be added to a home screen
 - `worker.js`: redirects the earlier address, lulzx.com/mma, to mma.lulzx.com
 
+## Check the moves
+
+    node tools/check.js              # every move, faults only, a few seconds
+    node tools/check.js lowkick -v   # one move, every measurement
+
+This measures the finished motion. `tools/technique.js` says what makes each technique right: which part strikes, which side of the target it lands on, which way it travels, and for a hold, that the neck, arm or leg really passes through it. `tools/body-check.js` holds the limits of a human body. The command ends with an error if any claim fails. Add claims for a new move to `tools/technique.js`.
+
+    node tools/combos.js             # the same body limits on 147 strike combinations
+
+Check these after changing a strike or a takedown.
+
+    node tools/tune.js lowkick --write
+
+This searches for small changes to the poses that make every check pass and writes them to `FIT` in `js/moves.js`. Look at the move afterwards and run `tools/pictures.js`.
+
 ## Deploy
 
     node tools/stamp.js

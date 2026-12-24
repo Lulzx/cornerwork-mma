@@ -500,7 +500,8 @@ const Rig = (() => {
   }
   const OWN = [[7, 11], [7, 12], [7, 2], [7, 0], [8, 11], [8, 12], [8, 2], [8, 0], [9, 11], [9, 12], [9, 2], [9, 0], [10, 11], [10, 12], [10, 2], [10, 0], [13, 12], [14, 11], [13, 14]];
   function own(F, fn) { for (const [i, j] of OWN) { const c = CAPS[i], d = CAPS[j], p = F.p, x = F.ends, e = i * 6, g = j * 6, at = (q, o) => [p[q * 3] + x[o], p[q * 3 + 1] + x[o + 1], p[q * 3 + 2] + x[o + 2]], a = at(c[2], e), b = at(c[3], e + 3), m = at(d[2], g), n = at(d[3], g + 3), R = c[4] + d[4] - .012; closest(...a, ...b, ...m, ...n); if (clo[5] < R) fn(i, j, R - clo[5]); } }
-  function overlap(S) { let worst = 0, sum = 0, who = ''; contacts(body(S.A), body(S.B), (i, j, d) => { sum += d; if (d > worst) { worst = d; who = CAPS[i][0] + '-' + CAPS[i][1] + ' x ' + CAPS[j][0] + '-' + CAPS[j][1]; } }); return { worst, sum, who }; }
+  function overlap(S, free) { let worst = 0, sum = 0, who = ''; const A = body(S.A); A.free = free; contacts(A, body(S.B), (i, j, d) => { sum += d; if (d > worst) { worst = d; who = CAPS[i][0] + '-' + CAPS[i][1] + ' x ' + CAPS[j][0] + '-' + CAPS[j][1]; } }); return { worst, sum, who }; }
+  function selfOverlap(J) { let sum = 0; const F = body(J); own(F, (i, j, d) => { sum += Math.max(0, d - .02); }); return sum; }
   function separate(A, B) {
     const push = (F, i, x, y, z) => { F.p[i * 3] += x; F.p[i * 3 + 1] += y; F.p[i * 3 + 2] += z; };
     const shove = (F, cap, s, x, y, z, d, k) => { const [, , i, j] = CAPS[cap], a = 1 - s, b = s, l = d * k; if (i === j) push(F, i, x * l * F.w[i], y * l * F.w[i], z * l * F.w[i]); else { push(F, i, x * l * F.w[i] * a, y * l * F.w[i] * a, z * l * F.w[i] * a); push(F, j, x * l * F.w[j] * b, y * l * F.w[j] * b, z * l * F.w[j] * b); } };
@@ -607,7 +608,7 @@ const Rig = (() => {
   function tapOut(clip, film) {
     const { n, names, F, A, B } = film, last = clip.marks[clip.marks.length - 1], col = j => names.indexOf(j) * 3, get = (f, i, j) => { const o = i * F + col(j); return [f[o], f[o + 1], f[o + 2]]; }, at = ms => Math.round((last.b + ms) * HZ / 1000);
     // letting go: the last part of the squeeze, run backwards
-    const hold = at(TAP.free), back = (last.b - TAP.ease * (last.b - last.a)) * HZ / 1000, keep = { A: A.slice(), B: B.slice() };
+    const hold = at(TAP.free), back = (last.b - (clip.release || TAP.ease) * (last.b - last.a)) * HZ / 1000, keep = { A: A.slice(), B: B.slice() };
     for (let i = hold + 1; i < n; i++) { const u = Math.min(1, (i - hold) / (TAP.loose * HZ / 1000)), r = hold - (hold - back) * u * u * (3 - 2 * u), a = Math.floor(r); for (const [f, k] of [[A, keep.A], [B, keep.B]]) f.set(r - a < 1e-3 ? k.subarray(a * F, (a + 1) * F) : mix(names, k.subarray(a * F, (a + 1) * F), k.subarray((a + 1) * F, (a + 2) * F), r - a), i * F); }
     const [h, on, off, dx = 0, dz = 0] = clip.tap, [f0, f1, f2] = TAP.at;
     const high = ms => { if (ms <= f0) { const u = clamp((ms - TAP.from) / (f0 - TAP.from), 0, 1); return Math.sin(Math.PI * Math.pow(u, 1.4)); } const u = ms < f1 ? (ms - f0) / (f1 - f0) : ms < f2 ? (ms - f1) / (f2 - f1) : 1; return 4 * u * (1 - u) * .8; };
@@ -880,5 +881,5 @@ const Rig = (() => {
     g.globalAlpha = view.alpha === undefined ? 1 : view.alpha; g.drawImage(renderer.domElement, 0, 0, w, h); g.globalAlpha = 1;
     return true;
   }
-  return { draw, warm, frame, state, posed, overlap, prepare, sample, timing, join, TAP, V, ready: () => ok };
+  return { draw, warm, frame, state, posed, overlap, selfOverlap, prepare, sample, timing, join, TAP, V, ready: () => ok };
 })();
