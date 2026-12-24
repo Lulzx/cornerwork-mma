@@ -63,7 +63,7 @@ function tick(now) {
   for (const v of views) {
     if (!v.cv.isConnected) continue; const r = v.cv.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) continue;
     if (!v.clip.fix) { v.dirty = true; if (!Rig.prepare(v.clip, 11)) { v.onframe && v.onframe(v); continue; } } // work out body contact before the first frame
-    if (v.play) { const was = v.t; v.t += dt * v.speed; if (v.sound) Sound.play(v.clip, was, v.t, v.speed); if (v.t > v.clip.total + 500) { v.t = 0; v.onloop && v.onloop(v); } }
+    if (v.play) { const was = v.t; v.t = v.wait ? v.wait(was, dt) : was + dt * v.speed; if (v.sound && v.t !== was) Sound.play(v.clip, was, v.t, v.speed); if (v.t > v.clip.total + 500) { v.t = 0; v.onloop && v.onloop(v); } }
     if (v.to) { const k = 1 - Math.exp(-dt / 90); v.az += (v.to.az - v.az) * k; v.el += (v.to.el - v.el) * k; if (Math.abs(v.to.az - v.az) + Math.abs(v.to.el - v.el) < .2) v.to = null; v.dirty = true; }
     if (!v.play && !v.dirty && calm) continue; v.dirty = false;
     if (v.near) { // closer in, the camera follows what matters: the blow or the hold, otherwise the hands and necks
@@ -106,16 +106,17 @@ const card = (id, why) => { const m = MOVES[id]; return `<a class="card" href="#
 
 /* ---------- stage: canvas, orbit, transport ---------- */
 const ICON = { play: '<svg viewBox="0 0 18 18"><path d="M3 1l13 8-13 8z"/></svg>', pause: '<svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg>', prev: '<svg viewBox="0 0 18 18"><path d="M2 1h3v16H2zM16 1v16L6 9z"/></svg>', next: '<svg viewBox="0 0 18 18"><path d="M13 1h3v16h-3zM2 1l10 8-10 8z"/></svg>' };
-const stageHTML = label => `<div class="stage"><canvas id="stage" role="img" aria-label="${label}" tabindex="0"></canvas><span class="hint">Drag to look around</span><span class="near"><button class="tool" id="nearer" aria-label="Closer">+</button><button class="tool" id="further" aria-label="Further away" disabled>−</button></span><p class="cap" aria-hidden="true"></p>
+const stageHTML = label => `<div class="stage"><canvas id="stage" role="img" aria-label="${label}" tabindex="0"></canvas><button class="tool" id="guided" aria-pressed="false">Step by step</button><span class="hint">Drag to look around</span><span class="near"><button class="tool" id="nearer" aria-label="Closer">+</button><button class="tool" id="further" aria-label="Further away" disabled>−</button></span><p class="cap" aria-hidden="true"></p>
   <div class="scrub"><input id="scrub" type="range" min="0" max="1000" value="0" aria-label="Position in the animation"><span id="ticks"></span></div>
   <div class="tools"><button class="tool" id="prev" aria-label="Previous step">${ICON.prev}</button><button class="tool big" id="toggle" aria-label="Pause">${ICON.pause}</button><button class="tool" id="next" aria-label="Next step">${ICON.next}</button>
   ${[['1', 'Full'], ['.5', '½'], ['.2', '⅕']].map(([v, n]) => `<button class="tool" data-speed="${v}" aria-label="${n} speed" aria-pressed="${v === '1'}">${v === '1' ? '1×' : n + '×'}</button>`).join('')}
   <button class="tool" data-angle="0" aria-label="Reset view">Reset</button><button class="tool" data-angle="top">Above</button><button class="tool" data-angle="back">Behind</button>
   <button class="tool" id="sound" aria-pressed="false">Sound</button><button class="tool" id="mirror" aria-pressed="false">Mirror</button><button class="tool" id="solo" aria-pressed="false">Red only</button></div></div>`;
+let guided = false; // stays on from one move to the next
 function stage(clip, onstep) {
   const cv = $('#stage'), scrub = $('#scrub'), v = { cv, clip, t: 0, az: clip.cam[0], el: clip.cam[1], zoom: 1, near: 1, speed: 1, play: !calm, dirty: true, sound: true };
   if (!simple && MOVES[clip.id] === clip) { const far = a => Rig.frame(clip, ...clip.cam, a).d; cv.classList.add('wait'); cv.style.background = `var(--mat) url(img/${clip.id}.webp) center/auto ${100 * far(4 / 3) / far(cv.clientWidth / cv.clientHeight || 4 / 3)}% no-repeat`; } // the ready-made picture, at the size the camera will draw it, until the first frame is ready
-  let step = -1; const marks = () => v.clip.keys.map((k, i) => ({ k, i })).filter(x => x.k.t);
+  let step = -1, read = 0, told = -1; const marks = () => v.clip.keys.map((k, i) => ({ k, i })).filter(x => x.k.t);
   const setPlay = p => { v.play = p; if (p) v.pick = null; v.dirty = true; const b = $('#toggle'); b.innerHTML = p ? ICON.pause : ICON.play; b.setAttribute('aria-label', p ? 'Pause' : 'Play'); };
   const ticks = () => { $('#ticks').innerHTML = marks().map(({ i }) => { const p = v.clip.marks[i].b / v.clip.total; return `<i style="left:calc(9px + (100% - 18px) * ${p.toFixed(4)})"></i>`; }).join(''); };
   v.go = i => { v.pick = i; const m = v.clip.marks[i]; v.t = Math.max(0, Math.min(m.b + 1, m.c - .5)); setPlay(false); }; // stay inside the step even when it has no hold
@@ -123,8 +124,8 @@ function stage(clip, onstep) {
   v.onframe = () => {
     if (document.activeElement !== scrub || v.play) scrub.value = Math.min(1000, v.t / v.clip.total * 1000);
     let i = 0; const ks = v.clip.keys; while (i < ks.length - 1 && v.t >= v.clip.marks[i].c) i++; while (i < ks.length - 1 && !ks[i].t) i++; while (i && !ks[i].t) i--;
-    if (v.pick == null) for (let q = i; q-- > 0;) if (ks[q].say && v.t < v.clip.marks[q].c + ks[q].say) { i = q; break; } // time to read about a blow that is already over
-    if (i !== step) { step = i; const c = $('.cap'); if (c) c.innerHTML = onstep && ks[i].t ? `<b>${ks[i].t}</b> ${ks[i].x || ''}` : ''; onstep && onstep(i, ks[i]); } // on a phone the caption keeps the words beside the picture
+    if (v.pick == null && !v.wait) for (let q = i; q-- > 0;) if (ks[q].say && v.t < v.clip.marks[q].c + ks[q].say) { i = q; break; } // time to read about a blow that is already over
+    if (i !== step) { step = i; read = 0; const c = $('.cap'); if (c) c.innerHTML = onstep && ks[i].t ? `<b>${ks[i].t}</b> ${ks[i].x || ''}` : ''; onstep && onstep(i, ks[i]); } // on a phone the caption keeps the words beside the picture
   };
   v.load = c => { v.clip = c; v.t = 0; v.az = c.cam[0]; v.el = c.cam[1]; v.to = null; v.poi = null; closer(1); step = -1; ticks(); setPlay(!calm); };
   const closer = z => { v.near = Math.max(.3, Math.min(1, z)); v.dirty = true; $('#nearer').disabled = v.near <= .3; $('#further').disabled = v.near >= 1; };
@@ -132,7 +133,16 @@ function stage(clip, onstep) {
   cv.onwheel = e => { if (e.ctrlKey) { e.preventDefault(); closer(v.near * Math.exp(e.deltaY * .01)); } }; // a pinch on a trackpad arrives as ctrl and wheel; plain scrolling still scrolls the page
   scrub.oninput = () => { v.pick = null; setPlay(false); v.t = scrub.value / 1000 * v.clip.total; };
   $('#toggle').onclick = () => setPlay(!v.play); $('#prev').onclick = () => jump(-1); $('#next').onclick = () => jump(1);
-  $$('[data-speed]').forEach(b => b.onclick = () => { v.speed = +b.dataset.speed; $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (!v.play) setPlay(true); });
+  $$('[data-speed]').forEach(b => b.onclick = () => { v.speed = +b.dataset.speed; if (v.wait) guide(false); $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (!v.play) setPlay(true); });
+  // step by step: half speed, and each pose is held until its words have had time to be read
+  const wait = (was, dt) => {
+    const k = v.clip.keys[step], to = was + dt * .5; if (!k || !k.t) return to; if (was < 1) told = -1; read += dt;
+    const m = v.clip.marks[step], stop = Math.max(0, Math.min(m.b + 1, m.c - .5)); if (told === step || to < stop) return to;
+    if (read < 700 + 270 * `${k.t} ${k.x || ''}`.split(/\s+/).length) return Math.max(was, stop); told = step; return to;
+  };
+  const guide = on => { guided = on; v.wait = on ? wait : null; read = 0; told = -1; $('#guided').setAttribute('aria-pressed', on); $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', !on && +x.dataset.speed === v.speed)); };
+  $('#guided').hidden = !onstep; // the counter quiz has no words to follow
+  if (onstep) { $('#guided').onclick = () => { guide(!guided); if (guided) { v.t = 0; step = -1; } setPlay(true); }; if (guided) guide(true); }
   $$('[data-angle]').forEach(b => b.onclick = () => { const [az, el] = v.clip.cam; if (b.dataset.angle === '0') closer(1); v.to = { 0: { az, el }, top: { az, el: 82 }, back: { az: az + 180, el: Math.max(el, 12) } }[b.dataset.angle]; });
   for (const f of ['mirror', 'solo']) $('#' + f).onclick = e => { v[f] = !v[f]; v.dirty = true; e.currentTarget.setAttribute('aria-pressed', v[f]); };
   const snd = $('#sound'); snd.onclick = () => Sound.toggle(); Sound.listen(() => { snd.setAttribute('aria-pressed', Sound.on && !Sound.blocked); });
