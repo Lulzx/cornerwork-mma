@@ -332,7 +332,7 @@ const Rig = (() => {
     disc(0, 1.75, 0xffd75e, -.012); disc(1.6, 1.68, 0xffffff, -.008);
     const sm = new T.Mesh(new T.CircleGeometry(1.75, 72), new T.ShadowMaterial({ opacity: .3, color: 0x5a2b00 })); sm.rotation.x = -Math.PI / 2; sm.receiveShadow = true; mat.add(sm);
     const look = {
-      a: { skin: 0xc08a6c, kit: 0xd42a1c, dark: 0x6d100c, hair: 0x231913, lip: 0x965a4e, iris: 0x4a2e1c, size: { chest: .85, waist: 1.03, hips: .93, arm: 0, thigh: 0, calf: 0 }, beard: 1, crop: true, ears: .8, stern: 1, bare: true, band: 0x15110f, hem: 62, cut: .55,
+      a: { skin: 0xc08a6c, kit: 0xd42a1c, dark: 0x6d100c, hair: 0x231913, beardColor: 0x37271c, lip: 0x965a4e, iris: 0x4a2e1c, size: { chest: .85, waist: 1.03, hips: .93, arm: 0, thigh: 0, calf: 0 }, beard: 1, crop: true, ears: .8, stern: 1, bare: true, band: 0x15110f, hem: 62, cut: .55,
         face: { squint: .2, brow: 1, noseLong: .55, noseOut: .5, noseWide: -.02, bridge: .12, lips: .22, mouth: -.02, cheekbone: .15, hollow: .3, jaw: .03, chin: .3, skull: -.01 },
         grow: { line: 168.1, peak: .4, temple: [[158, 6.9], [161, 6.5], [164, 6.1], [166.5, 5.5], [168, 4.9]], cheek: [[0, 154.7], [3.3, 154.8], [4.3, 155.2], [5.9, 156.8], [6.7, 159], [7.4, 161]], tash: .72 } },
       b: { skin: 0xd8a78f, kit: 0x1f52c4, dark: 0x0d2560, hair: 0x49301f, beardColor: 0x663c22, lip: 0xa05e50, iris: 0x587280, size: { chest: .92, waist: 1.02, hips: .92, arm: .04, thigh: -.01, calf: 0 }, beard: .85, ears: .6, stern: .4, bare: true, tattoos: true, band: 0xf2f2f2, hem: 62, cut: .8,
