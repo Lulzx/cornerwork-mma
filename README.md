@@ -2,7 +2,7 @@
 
 An interactive site for learning MMA: 10 positions and 39 moves, each animated in 3D with steps, drills, counters and follow-ups, plus 22 written guides and a glossary.
 
-Live: https://lulzx.com/mma/ (also at https://cornerwork-mma.lulz.workers.dev)
+Live: https://mma.lulzx.com (also at https://cornerwork-mma.lulz.workers.dev)
 
 ## Run it
 
@@ -22,7 +22,7 @@ Add `?figures=simple` before the `#` in the URL to see the simple mannequin figu
 - `js/sound.js`: sound effects, synthesised in the browser
 - `js/app.js`: pages, controls, quiz, combo builder and round timer
 - `sw.js`, `site.webmanifest`: let the site work without a connection and be added to a home screen
-- `worker.js`: serves the site under `/mma/` on lulzx.com
+- `worker.js`: redirects the earlier address, lulzx.com/mma, to mma.lulzx.com
 
 ## Deploy
 

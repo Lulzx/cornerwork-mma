@@ -4,6 +4,7 @@
   "main": "worker.js",
   "workers_dev": true,
   "routes": [
+    { "pattern": "mma.lulzx.com", "custom_domain": true },
     { "pattern": "lulzx.com/mma", "zone_name": "lulzx.com" },
     { "pattern": "lulzx.com/mma/*", "zone_name": "lulzx.com" }
   ],
