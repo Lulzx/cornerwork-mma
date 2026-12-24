@@ -12,6 +12,7 @@ node_modules
 .DS_Store
 .npmrc
 wrangler.jsonc
+worker.js
 
 README.md
 .gitignore
