@@ -310,7 +310,7 @@ const link = t => t.replace(/\[\[([^|\]]+)\|([^\]]+)\]\]/g, '<a href="#$1">$2</a
 const esc = t => t.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const part = (x, name) => {
   if (typeof x === 'string') return `<p>${link(x)}</p>`; if (Array.isArray(x.warn)) return `<div class="note"><p>${x.warn[0]}</p><ul>${x.warn[1].map(i => `<li>${i}</li>`).join('')}</ul><p>${x.warn[2]}</p></div>`; if (x.warn) return `<p class="note">${x.warn}</p>`;
-  if (x.t) { const [head, ...rows] = x.t; return `<div class="table${rows.every(r => r[0].length < 3) ? ' counted' : ''}" tabindex="0" role="region" aria-label="${name}"><table><thead><tr>${head.map(c => c ? `<th scope="col">${c}</th>` : '<td></td>').join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${link(c)}</td>` : `<th scope="row">${link(c)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`; }
+  if (x.t) { const [head, ...rows] = x.t; return `<div class="table" tabindex="0" role="region" aria-label="${name}"><table><thead><tr>${head.map(c => c ? `<th scope="col">${c}</th>` : '<td></td>').join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map((c, i) => i ? `<td>${link(c)}</td>` : `<th scope="row">${link(c)}</th>`).join('')}</tr>`).join('')}</tbody></table></div>`; }
   const tag = x.ol ? 'ol' : 'ul'; return `<${tag}>${x[tag].map(l => `<li>${link(l)}</li>`).join('')}</${tag}>`;
 };
 const flat = x => typeof x === 'string' ? x : x.warn ? [x.warn].flat(2).join(' ') : (x.t ? x.t.flat() : x.ul || x.ol).join(' ');

@@ -144,7 +144,9 @@ footer{background:var(--black);color:#f7efe4;padding:36px max(16px,calc((100vw -
 .guide article p,.guide article>section>ul,.guide article>section>ol{margin:14px 0 0;max-width:68ch}
 .guide article ul,.guide article ol{padding-left:22px}.guide article li{margin-top:8px}.guide article li::marker{font-weight:800}
 .guide article .note{margin-top:16px;max-width:none}.guide article .note p{margin:0;max-width:none}.note ul{margin:8px 0 10px;padding-left:20px;columns:2;column-gap:28px;font-weight:600}.guide .note li{break-inside:avoid;margin:0;padding:4px 0}
-.table{overflow-x:auto;margin-top:18px}.table table{border-collapse:collapse;width:100%;font-size:.9375rem;line-height:1.4}
+/* a shaded edge shows when there is more table to the side; the page-coloured covers move with the table and hide it at either end */
+.table{--edge:light-dark(#0004,#fff5);overflow-x:auto;margin-top:18px;background:linear-gradient(90deg,var(--paper) 40%,transparent) 0 0/40px 100% no-repeat local,linear-gradient(270deg,var(--paper) 40%,transparent) 100% 0/40px 100% no-repeat local,linear-gradient(90deg,var(--edge),transparent) 0 0/14px 100% no-repeat scroll,linear-gradient(270deg,var(--edge),transparent) 100% 0/14px 100% no-repeat scroll}
+.table table{border-collapse:collapse;width:100%;font-size:.9375rem;line-height:1.4}
 .table th,.table td{text-align:left;vertical-align:top;padding:10px 16px 10px 0;border-bottom:1px solid var(--line)}
 .table thead th,.table thead td{border-bottom:2px solid var(--line)}.table tbody th{font-weight:800}
 .src{margin-top:48px;padding-top:16px;border-top:2px solid var(--line);font-size:.9375rem}.src ul{margin:6px 0 0}
@@ -158,7 +160,7 @@ footer{background:var(--black);color:#f7efe4;padding:36px max(16px,calc((100vw -
 @media(max-width:640px){
   .now{position:static;padding:0 16px 20px;justify-content:flex-start}.now button,.now a{min-height:44px;display:inline-flex;align-items:center}
   .stage .tools{display:grid;grid-template-columns:repeat(auto-fit,minmax(max(2.9rem,15%),1fr));gap:5px}.stage .tool,.stage .tool.big{min-width:0;padding:0 2px;font-size:.8438rem}
-  .terms{columns:1}.note ul{columns:1}.table th,.table td{min-width:112px}.counted th:first-child{min-width:0}
+  .terms{columns:1}.note ul{columns:1}.table th,.table td{padding-right:10px}.table tr>:last-child{padding-right:0}
   .band.hero{grid-template-columns:minmax(0,1fr);padding-top:0;min-height:0}.hero .say{padding-block:28px 0}.hero .pic{position:relative;inset:auto;margin-inline:-16px}.hero canvas{height:350px}.hero .wait{background:url(../img/highkick.webp) center/auto 100% no-repeat}.stage{--tall:340px}
   .two,.three,.about,footer{grid-template-columns:minmax(0,1fr)}.styles{gap:10px}.styles div{padding:10px}.styles p{font-size:.875rem}
   html{scroll-padding-top:96px}.stage{scroll-margin-top:-8px} /* the menu is two rows tall here */
