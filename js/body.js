@@ -155,7 +155,7 @@ const Body = (() => {
   // signed distances (positive inside): scalp hair, beard, moustache
   function growth(c, x, y, z) {
     const ax = Math.abs(x), g = c.grow; if (y < 147 || ax > 12) return [-9, -9, -9];
-    const crown = Math.max(y - g.line - .35 * Math.cos(ax * 1.1) * g.peak, ax - pathAt(g.temple, y), 2.2 - z), low = z > 3 ? 159 : z > -2 ? 158.6 - (3 - z) * .1 : 157.9 - Math.min(1.4, (-2 - z) * .35);
+    const over = y - g.line - .35 * Math.cos(ax * 1.1) * g.peak, out = ax - pathAt(g.temple, y), blend = clamp01(1 - Math.abs(over - out) / 2.4), crown = Math.max(Math.max(over, out) + blend * blend * (c.crop ? .6 : 0), 2.2 - z), low = z > 3 ? 159 : z > -2 ? 158.6 - (3 - z) * .1 : 157.9 - Math.min(1.4, (-2 - z) * .35);
     let hair = Math.min(crown, y - low); const ear = ax > 7.2 ? Math.max(Math.hypot(z - 2.7, (y - 160) * .8) - 2.6, -9) - (ax > 8.3 && z > -1.5 && y > 155 && y < 165.5 ? 3 : 0) : 9; hair = Math.min(hair, ear); // clear of the ear
     let beard = Math.min(pathAt(g.cheek, ax) - y, z - 1.6 - Math.max(0, y - 157) * .25, y - 148.9 - Math.max(0, 9.4 - z) * .7); beard = Math.min(beard, ear, z - 3 + (158 - y) * .3);
     const tash = Math.min(157.55 - y - Math.max(0, .5 - ax) * .5 - Math.max(0, ax - 1.5) * .5, y - 156.2, 3.5 - ax, z - 8), side = Math.min(3.5 - ax, ax - 2.35, 156.5 - y, y - 153, z - 8); return [hair, beard, Math.max(tash, side)];
@@ -246,7 +246,7 @@ const Body = (() => {
         { float hole=length((vec3(ax,q.yz)-vec3(.86,158.26,13.8))/vec3(.44,.34,.6)),wing=length(vec3(ax,q.yz)-vec3(1.95,158.75,12.75)); k*=1.-isHead*(.88*smoothstep(1.35,.55,hole)+.3*bell(wing,.42)+.22*bell(ax,.5)*bell(q.y-157.35,.5)*step(13.,q.z)); glow*=1.-isHead*smoothstep(1.3,.8,hole); } // nostrils, the crease beside them and the groove above the lip
         // scalp and beard shadow under the hair strands
         float speck=.8+.25*noise(q*7.),beard=max(min(vB.y,-lips*2.),min(max(vB.z,-9.),-lips*2.)-(1.-uTash)*.25),bare=smoothstep(-.35,.45,vB.z)*step(vB.y,.2);
-        float shade=smoothstep(-.35,.45,beard)*mix(1.,uTash,bare),scalp=smoothstep(-.3,.35,vB.x)*mix(1.,mix(.5,1.,smoothstep(160.,167.5,q.y+max(0.,-q.z)*.25)),1.-uCrop);
+        float shade=smoothstep(-.35,.45,beard)*mix(1.,uTash,bare),scalp=mix(smoothstep(-.3,.35,vB.x)*mix(.5,1.,smoothstep(160.,167.5,q.y+max(0.,-q.z)*.25)),smoothstep(-.35,1.1,vB.x+(noise(q*2.6)-.5)*.7)*mix(.5,1.,smoothstep(157.6,164.,q.y+max(0.,-q.z)*.12)),uCrop);
         k=mix(k,k*vec3(.8,.78,.8),isHead*.35*smoothstep(-2.2,0.,beard)*(1.-shade)*step(6.,q.z)); // shaved cheek
         k=mix(k,mix(uSkin,uBeardC,.9)*.75,isHead*shade*.9*speck); k=mix(k,mix(uSkin,uHair,.95)*mix(.8,.6,uCrop),isHead*scalp*min(1.,mix(.95,1.12,uCrop)*speck)); rough=mix(rough,.72,isHead*max(scalp,shade)); glow*=1.-isHead*max(scalp,shade);
         float brow=q.y-(164.35+.4*(1.-pow((ax-3.9)/2.6,2.))); k=mix(k,mix(uSkin,uHair,.8)*.8,isHead*.75*bell(brow,.46)*smoothstep(2.6,1.9,abs(ax-3.6))*step(6.,q.z));
@@ -360,7 +360,8 @@ const Body = (() => {
       const head = (ax, y) => y > 148 && ax < 12, soft = v => step01(-.3, .45, v), lipAt = (ax, y) => 1 - Math.hypot(ax / 2.6, (y - 155.62) / .95), g = c.grow, field = (ax, y, z) => growth(c, ax, y, z);
       yield* grow((ax, y, z) => head(ax, y) && y > 156 && field(ax, y, z)[0] > -1.6, c.crop ? 38000 : 26000, (ax, y, z, sx) => { // scalp
         const p = soft(field(ax, y, z)[0]); if (p < .02) return null; const top = step01(165.5, 169.5, y);
-        if (c.crop) return { p, len: .3 + .42 * top, up: .5, lie: [sx * .15, -.45 + .3 * top, .55 * top], mess: .3, wide: 1.15 };
+        if (c.crop) { const v = field(ax, y, z)[0], edge = step01(-.5, 1.5, v), taper = step01(157.6, 164, y + Math.max(0, -z) * .12); // thinner and shorter towards the edge, the ears and the neck, as clippers leave it
+          return { p: step01(-.55, .9, v) * (.4 + .6 * taper), len: (.3 + .42 * top) * (.4 + .6 * edge) * (.5 + .5 * taper), up: .5, lie: [sx * .15, -.45 + .3 * top, .55 * top], mess: .3, wide: .75 + .4 * edge * taper }; }
         const fore = step01(-6, 3, z), long = step01(167.4, 169.8, y) * step01(7.4, 5, ax), fade = step01(158, 166.5, y + Math.max(0, -z) * .25); return { p: p * (.35 + .65 * fade), len: .16 + .4 * fade + long * (.55 + 1.35 * fore), up: .55 + .25 * long * step01(4, 9, z), lie: [.22 * long, -.4 * (1 - long), -.95 * long - .1], fall: [0, -.55 * long, -.3 * long], mess: .22 + .12 * long, wide: .85 }; });
       yield* grow((ax, y, z) => { if (!head(ax, y) || y > 163 || z < 1) return false; const v = field(ax, y, z); return Math.max(v[1], v[2]) > -1.4; }, 20000, (ax, y, z, sx) => { // beard and moustache
         const v = field(ax, y, z), lip = -lipAt(ax, y) * 2.5, full = soft(Math.min(v[1], lip)), tash = soft(Math.min(v[2], lip)) * g.tash, p = Math.max(full, tash); if (p < .02) return null; const thin = tash >= full, chin = step01(156, 151, y) * step01(4, 9, z), edge = step01(-.2, 1.6, v[1]);
