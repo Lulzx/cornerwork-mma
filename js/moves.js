@@ -424,7 +424,7 @@ const { MOVES, STYLES, PATH, PHASES } = (() => {
     sum: 'Trap one arm between your legs and extend your hips against the elbow. Shown here from mount; the same finish appears from guard, the back and scrambles.',
     good: ['Hips tight to the shoulder before you lean back', 'Knees pinched, heels pulling down', 'Their thumb points up at the ceiling', 'Lift the hips slowly'],
     bad: ['Falling back with space under your hips', 'Crossing the feet and opening the knees', 'Holding with arms only, which they stack out of'],
-    note: 'Elbows go suddenly. In training extend over seconds and let go at the tap.',
+    note: 'Elbows go suddenly. In training extend over seconds and let go at the tap. If they start to lift you, let go: under the Unified Rules they may slam you.',
     ctr: [['guard', 'They clasp the hands, turn in and come up on top.'], ['half', 'A foot over the head comes off and they hip out.']], next: ['triangle', 'mount'] }, [
     k(0, 650, { ...MT, hip: [.24, .34, 0], neck: [.4, .8, 0], lf: [-.1, .07, -.27], rf: [-.1, .07, .27] }, { ...MB, rh: ['o.chest', 0, 0, 0], lh: ['o.belly', .02, 0, .1] }, 'Isolate an arm', 'They push up to make room. Hug that arm to your chest.'),
     k(500, 420, { hip: [.4, .36, -.14], neck: [.36, .82, -.18], pf: [0, 0, 1], cf: [0, -.1, 1], look: [0, -.5, 1], lf: [.68, .16, .22], rf: [.18, .08, .26], lk: [.7, 1, .2], rk: [-.6, 1, .2], lh: ['o.rw', .02, 0, 0], rh: ['o.rw', -.04, -.08, 0], le: [1, -.5, 0], re: [-1, -.5, 0] }, { ...abB, rh: ['o.chest', 0, .02, .03] }, 'Spin and step over', 'Turn across the chest. One leg comes over the face, the other tight in the armpit.'),
@@ -435,7 +435,7 @@ const { MOVES, STYLES, PATH, PHASES } = (() => {
     sum: 'Your legs form the choke: one across the back of the neck, the other locking it. Their own trapped shoulder closes the second side of the neck.',
     good: ['One arm in, one arm out, always', 'Calf across the neck, not the back', 'Cut an angle so you look at their ear', 'Lock behind the knee, never on the foot'],
     bad: ['Squeezing while square in front of them', 'Pulling on the toes', 'Letting them posture before the lock is on'],
-    note: 'Tap early. Release as soon as you feel a tap or a limp arm.',
+    note: 'Tap early. Release as soon as you feel a tap or a limp arm. If they start to lift you, let go: under the Unified Rules they may slam you.',
     ctr: [['kneeslice', 'Posture, stack and walk round before it locks.'], ['gnp', 'Standing up and dropping weight breaks loose ones.']], next: ['armbar', 'hipbump'] }, [
     k(0, 600, GB, GT, 'Split the arms', 'Push one wrist back to their stomach and pull the other toward you.'),
     k(450, 350, { ...GB, hip: [.14, .24, 0], neck: [.58, .16, 0], rf: ['o.nape', -.16, .14, .16], rk: [-.1, .8, -1], rt: [-.4, .3, 1], lf: [-.34, .42, .3], lk: [-.2, .4, 1], rh: ['o.rw', .02, .04, 0], lh: ['o.rw', .06, .0, .05] }, { ...trB, rh: [.4, .38, -.02], lh: [.2, .12, -.42] }, 'Throw the leg high', 'Hips lift and a leg swings over the shoulder. One arm is inside, one outside.'),
