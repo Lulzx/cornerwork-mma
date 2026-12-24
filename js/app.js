@@ -112,12 +112,19 @@ const stageHTML = label => `<div class="stage"><canvas id="stage" role="img" ari
   ${[['1', 'Full'], ['.5', '½'], ['.2', '⅕']].map(([v, n]) => `<button class="tool" data-speed="${v}" aria-label="${n} speed" aria-pressed="${v === '1'}">${v === '1' ? '1×' : n + '×'}</button>`).join('')}
   <button class="tool" data-angle="0" aria-label="Reset view">Reset</button><button class="tool" data-angle="top">Above</button><button class="tool" data-angle="back">Behind</button>
   <button class="tool" id="sound" aria-pressed="false">Sound</button><button class="tool" id="mirror" aria-pressed="false">Mirror</button><button class="tool" id="solo" aria-pressed="false">Red only</button></div></div>`;
+const voice = window.speechSynthesis; let said = null; // said: what is being spoken now
+const speak = (t, rate = 1.1) => {
+  if (!Sound.on || !voice) return; hush(); const u = said = new SpeechSynthesisUtterance(t), en = voice.getVoices().filter(v => /^en/i.test(v.lang)); u.lang = 'en-US'; u.rate = rate;
+  const v = en.find(v => v.default) || en.find(v => v.localService) || en[0]; if (v) u.voice = v; u.onend = u.onerror = () => { if (said === u) said = null; }; voice.speak(u); // a voice stored on the device also works with no signal
+};
+const hush = () => { said = null; if (voice) voice.cancel(); };
 let guided = false; // stays on from one move to the next
 function stage(clip, onstep) {
   const cv = $('#stage'), scrub = $('#scrub'), v = { cv, clip, t: 0, az: clip.cam[0], el: clip.cam[1], zoom: 1, near: 1, speed: 1, play: !calm, dirty: true, sound: true };
   if (!simple && MOVES[clip.id] === clip) { const far = a => Rig.frame(clip, ...clip.cam, a).d; cv.classList.add('wait'); cv.style.background = `var(--mat) url(img/${clip.id}.webp) center/auto ${100 * far(4 / 3) / far(cv.clientWidth / cv.clientHeight || 4 / 3)}% no-repeat`; } // the ready-made picture, at the size the camera will draw it, until the first frame is ready
   let step = -1, read = 0, told = -1; const marks = () => v.clip.keys.map((k, i) => ({ k, i })).filter(x => x.k.t);
-  const setPlay = p => { v.play = p; if (p) v.pick = null; v.dirty = true; const b = $('#toggle'); b.innerHTML = p ? ICON.pause : ICON.play; b.setAttribute('aria-label', p ? 'Pause' : 'Play'); };
+  const tell = () => { const k = v.clip.keys[step]; if (k && k.t && told !== step) speak(plain(`${k.t}. ${k.x || ''}`), 1); };
+  const setPlay = p => { v.play = p; if (p) v.pick = null; v.dirty = true; if (v.wait) { if (p) tell(); else hush(); } const b = $('#toggle'); b.innerHTML = p ? ICON.pause : ICON.play; b.setAttribute('aria-label', p ? 'Pause' : 'Play'); };
   const ticks = () => { $('#ticks').innerHTML = marks().map(({ i }) => { const p = v.clip.marks[i].b / v.clip.total; return `<i style="left:calc(9px + (100% - 18px) * ${p.toFixed(4)})"></i>`; }).join(''); };
   v.go = i => { v.pick = i; const m = v.clip.marks[i]; v.t = Math.max(0, Math.min(m.b + 1, m.c - .5)); setPlay(false); }; // stay inside the step even when it has no hold
   const jump = d => { const ms = marks(), cur = ms.findIndex(x => x.i >= step), n = (Math.max(0, cur) + d + ms.length) % ms.length; v.go(ms[n].i); };
@@ -125,7 +132,7 @@ function stage(clip, onstep) {
     if (document.activeElement !== scrub || v.play) scrub.value = Math.min(1000, v.t / v.clip.total * 1000);
     let i = 0; const ks = v.clip.keys; while (i < ks.length - 1 && v.t >= v.clip.marks[i].c) i++; while (i < ks.length - 1 && !ks[i].t) i++; while (i && !ks[i].t) i--;
     if (v.pick == null && !v.wait) for (let q = i; q-- > 0;) if (ks[q].say && v.t < v.clip.marks[q].c + ks[q].say) { i = q; break; } // time to read about a blow that is already over
-    if (i !== step) { step = i; read = 0; const c = $('.cap'); if (c) c.innerHTML = onstep && ks[i].t ? `<b>${ks[i].t}</b> ${ks[i].x || ''}` : ''; onstep && onstep(i, ks[i]); } // on a phone the caption keeps the words beside the picture
+    if (i !== step) { step = i; read = 0; if (v.wait && v.play) tell(); const c = $('.cap'); if (c) c.innerHTML = onstep && ks[i].t ? `<b>${ks[i].t}</b> ${ks[i].x || ''}` : ''; onstep && onstep(i, ks[i]); } // on a phone the caption keeps the words beside the picture
   };
   v.load = c => { v.clip = c; v.t = 0; v.az = c.cam[0]; v.el = c.cam[1]; v.to = null; v.poi = null; closer(1); step = -1; ticks(); setPlay(!calm); };
   const closer = z => { v.near = Math.max(.3, Math.min(1, z)); v.dirty = true; $('#nearer').disabled = v.near <= .3; $('#further').disabled = v.near >= 1; };
@@ -134,18 +141,19 @@ function stage(clip, onstep) {
   scrub.oninput = () => { v.pick = null; setPlay(false); v.t = scrub.value / 1000 * v.clip.total; };
   $('#toggle').onclick = () => setPlay(!v.play); $('#prev').onclick = () => jump(-1); $('#next').onclick = () => jump(1);
   $$('[data-speed]').forEach(b => b.onclick = () => { v.speed = +b.dataset.speed; if (v.wait) guide(false); $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', x === b)); if (!v.play) setPlay(true); });
-  // step by step: half speed, and each pose is held until its words have had time to be read
+  // step by step: half speed, and each pose is held until its words have had time to be read, and have been said if the sound is on
   const wait = (was, dt) => {
     const k = v.clip.keys[step], to = was + dt * .5; if (!k || !k.t) return to; if (was < 1) told = -1; read += dt;
     const m = v.clip.marks[step], stop = Math.max(0, Math.min(m.b + 1, m.c - .5)); if (told === step || to < stop) return to;
-    if (read < 700 + 270 * `${k.t} ${k.x || ''}`.split(/\s+/).length) return Math.max(was, stop); told = step; return to;
+    const need = 700 + 270 * `${k.t} ${k.x || ''}`.split(/\s+/).length; if (read < need || said && read < need * 3) return Math.max(was, stop); // a voice that never reports back must not hold it for ever
+    told = step; return to;
   };
-  const guide = on => { guided = on; v.wait = on ? wait : null; read = 0; told = -1; $('#guided').setAttribute('aria-pressed', on); $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', !on && +x.dataset.speed === v.speed)); };
+  const guide = on => { guided = on; v.wait = on ? wait : null; read = 0; told = -1; if (!on) hush(); $('#guided').setAttribute('aria-pressed', on); $$('[data-speed]').forEach(x => x.setAttribute('aria-pressed', !on && +x.dataset.speed === v.speed)); };
   $('#guided').hidden = !onstep; // the counter quiz has no words to follow
-  if (onstep) { $('#guided').onclick = () => { guide(!guided); if (guided) { v.t = 0; step = -1; } setPlay(true); }; if (guided) guide(true); }
+  if (onstep) { $('#guided').onclick = () => { guide(!guided); if (guided) { v.t = 0; step = -1; } setPlay(true); if (guided) v.onframe(); }; if (guided) guide(true); }
   $$('[data-angle]').forEach(b => b.onclick = () => { const [az, el] = v.clip.cam; if (b.dataset.angle === '0') closer(1); v.to = { 0: { az, el }, top: { az, el: 82 }, back: { az: az + 180, el: Math.max(el, 12) } }[b.dataset.angle]; });
   for (const f of ['mirror', 'solo']) $('#' + f).onclick = e => { v[f] = !v[f]; v.dirty = true; e.currentTarget.setAttribute('aria-pressed', v[f]); };
-  const snd = $('#sound'); snd.onclick = () => Sound.toggle(); Sound.listen(() => { snd.setAttribute('aria-pressed', Sound.on && !Sound.blocked); });
+  const snd = $('#sound'); snd.onclick = () => Sound.toggle(); Sound.listen(() => { snd.setAttribute('aria-pressed', Sound.on && !Sound.blocked); if (v.wait && !Sound.on) hush(); });
   let drag = null, pinch = 0; const fingers = new Map(), span = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]) || 1; };
   cv.onpointerdown = e => { fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) { pinch = span() * v.near; drag = null; } else drag = [e.clientX, e.clientY]; v.to = null; cv.setPointerCapture(e.pointerId); const h = $('.hint'); h && h.remove(); };
   cv.onpointermove = e => { if (fingers.has(e.pointerId)) fingers.set(e.pointerId, [e.clientX, e.clientY]); if (fingers.size === 2) return closer(pinch / span()); if (!drag) return; v.az -= (e.clientX - drag[0]) * .5 * (v.mirror ? -1 : 1); v.el = Math.max(-2, Math.min(88, v.el + (e.clientY - drag[1]) * .35)); drag = [e.clientX, e.clientY]; v.dirty = true; };
@@ -378,14 +386,13 @@ function rounds() {
     <p style="margin-top:22px">Warm up first, and clear the space around you. New to this? <a href="#guide-solo">Read about training on your own</a>.</p></div>
     <div id="bout" hidden><p class="phase" id="phase" role="status"></p><p class="clock" id="clock" role="timer"></p><p class="call" id="call"></p><div class="go"><button class="btn solid" id="hold">Pause</button><button class="btn" id="end">End session</button><button class="btn" data-hush></button></div></div>
     <div id="after" hidden></div></section>`;
-  const setup = $('#setup'), bout = $('#bout'), after = $('#after'), ring = $('#ring'), mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, voice = window.speechSynthesis;
+  const setup = $('#setup'), bout = $('#bout'), after = $('#after'), ring = $('#ring'), mmss = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
   const say = () => $$('[data-hush]').forEach(b => { b.textContent = Sound.on ? 'Sound on' : 'Sound off'; b.setAttribute('aria-label', Sound.on ? 'Turn sound off' : 'Turn sound on'); }); $$('[data-hush]').forEach(b => b.onclick = () => { Sound.set(!Sound.on); if (!Sound.on && voice) voice.cancel(); }); Sound.listen(say);
   const sum = () => { const s = drill.n * drill.work + (drill.n - 1) * drill.rest; $('#total').textContent = `${drill.n} ${drill.n > 1 ? 'rounds' : 'round'}, ${mmss(s)} in all.`; $$('[data-set="pace"]').forEach(b => b.disabled = drill.calls === 'none'); };
   $$('[data-set]').forEach(b => b.onclick = () => { const k = b.dataset.set; drill[k] = DRILL[k][1].find(o => String(o[0]) === b.dataset.v)[0]; $$(`[data-set="${k}"]`).forEach(x => x.setAttribute('aria-pressed', x === b)); try { localStorage.setItem('cornerwork.rounds', JSON.stringify(drill)); } catch {} sum(); }); sum();
-  const speak = t => { if (!Sound.on || !voice) return; voice.cancel(); const u = new SpeechSynthesisUtterance(t), en = voice.getVoices().filter(v => /^en/i.test(v.lang)); u.lang = 'en-US'; u.rate = 1.1; const v = en.find(v => v.default) || en.find(v => v.localService) || en[0]; if (v) u.voice = v; voice.speak(u); }; // a voice stored on the device also works with no signal
   let timer = 0, lock = null, plan, at, left, last, next, was, held, made, seen, bag, prev;
   const awake = async () => { try { if (timer && !held && !document.hidden && !lock) { const l = await navigator.wakeLock.request('screen'); if (!timer || held) return l.release(); lock = l; l.onrelease = () => { if (lock === l) lock = null; }; } } catch {} }, sleep = () => { if (lock) lock.release().catch(() => {}); lock = null; };
-  const stop = () => { clearInterval(timer); timer = 0; sleep(); if (voice) voice.cancel(); removeEventListener('visibilitychange', awake, true); };
+  const stop = () => { clearInterval(timer); timer = 0; sleep(); hush(); removeEventListener('visibilitychange', awake, true); };
   const enter = () => { // a new phase begins
     const p = plan[at]; left += p.s; next = p.s - 2; was = Infinity; $('#call').textContent = p.k === 'work' ? drill.calls === 'none' ? '' : 'Hands up' : p.k === 'rest' ? 'Breathe. Hands down.' : 'Hands up at the bell';
     $('#phase').textContent = p.k === 'ready' ? 'Get ready' : p.k === 'rest' ? `Rest. Round ${p.r + 1} is next` : `Round ${p.r} of ${drill.n}`; ring.classList.toggle('blue', p.k === 'rest'); ring.classList.toggle('on-yellow', p.k !== 'rest');
@@ -426,7 +433,7 @@ history.scrollRestoration = 'manual';
 const spots = (() => { try { return JSON.parse(sessionStorage.getItem('cornerwork.scroll')) || {}; } catch { return {}; } })();
 const entry = () => { if (!history.state?.key) history.replaceState({ key: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, ''); return history.state.key; };
 let here = entry();
-addEventListener('hashchange', () => { spots[here] = scrollY; here = entry(); const seenBefore = here in spots, part = route(seenBefore); $(part ? 'h2' : 'h1', part || main).focus({ preventScroll: true }); if (part && !seenBefore) part.scrollIntoView(); else scrollTo(0, spots[here] || 0); });
+addEventListener('hashchange', () => { hush(); spots[here] = scrollY; here = entry(); const seenBefore = here in spots, part = route(seenBefore); $(part ? 'h2' : 'h1', part || main).focus({ preventScroll: true }); if (part && !seenBefore) part.scrollIntoView(); else scrollTo(0, spots[here] || 0); });
 addEventListener('pagehide', () => { spots[here] = scrollY; try { sessionStorage.setItem('cornerwork.scroll', JSON.stringify(spots)); } catch {} });
 $('#skip').onclick = e => { e.preventDefault(); main.focus(); };
 const first = route(true); if (first && !(here in spots)) first.scrollIntoView(); else scrollTo(0, spots[here] || 0); requestAnimationFrame(tick);
