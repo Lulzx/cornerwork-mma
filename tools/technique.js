@@ -90,6 +90,8 @@ module.exports = Rig => {
     return out;
   }
 
+  // a move that ends back in stance ends upright, square and with the hips where they started
+  const upright = at => ['A'].flatMap(q => { const J = (A, B) => q === 'A' ? A : B; return [C(q + ' ends upright', at, (A, B) => Math.acos(clamp(J(A, B).up[1], -1, 1)) * DEG, 0, 14), C(q + ' ends with the chest over the hips', at, (A, B) => Math.acos(clamp(V.dot(J(A, B).pf, J(A, B).cf), -1, 1)) * DEG, 0, 27), C(q + ' ends with the hips level with a stance', at, (A, B) => J(A, B).hip[1], .8, .93)]; });
   const LIST = {
     stance: () => is.stance([0, 1, 3]),
     clinch: () => [...is.clinch([1, 2]), C('posture broken', 2, (A, B) => A.neck[1] - B.neck[1], .12)],
@@ -137,7 +139,7 @@ module.exports = Rig => {
   // every claim about one move: { name, key, t, v, lo, hi, miss }. miss is how far outside the range it is, 0 when right
   function technique(m, raw, only) { // raw: judge the poses as written, before contact is worked out. Much faster, for a first search. 1: the poses, 2: the way between them too. only: just this keyframe
     if (!raw) Rig.prepare(m); const seen = new Map(), at = t => { t = clamp(t, 0, m.total); if (!seen.has(t)) seen.set(t, (raw ? Rig.posed : Rig.state)(m, t)); return seen.get(t); }, out = only === undefined ? blows(m, at) : [];
-    for (const c of (LIST[m.id] ? LIST[m.id]() : [])) for (const i of c.at) { if (only !== undefined && i !== only || !m.keys[i]) continue; const k = m.keys[i], q = m.marks[i], end = m.tap && i === m.keys.length - 1 ? Math.min(q.c, q.b + Rig.TAP.free) : q.c, ts = k.hit && m.p !== 'submission' || raw || end - q.b < 150 ? [q.b] : [q.b + 30, end - 30];
+    for (const c of [...(LIST[m.id] ? LIST[m.id]() : []), ...(m.to === 'stance' ? upright(m.keys.length - 1) : [])]) for (const i of c.at) { if (only !== undefined && i !== only || !m.keys[i]) continue; const k = m.keys[i], q = m.marks[i], end = m.tap && i === m.keys.length - 1 ? Math.min(q.c, q.b + Rig.TAP.free) : q.c, ts = k.hit && m.p !== 'submission' || raw || end - q.b < 150 ? [q.b] : [q.b + 30, end - 30];
       let worst = null; for (const t of ts) { const S = at(t), v = c.fn(S.A, S.B, m), miss = Math.max(0, c.lo - v, v - c.hi); if (!worst || miss > worst.miss) worst = { name: c.name, key: i, t, v, lo: c.lo, hi: c.hi, miss }; } out.push(worst); }
     const times = raw ? m.marks.flatMap(q => Array.from({ length: Math.ceil((q.b - q.a) / 34) }, (_, i) => q.a + i * 34)) : Array.from({ length: Math.floor(m.total * HZ / 1000) + 1 }, (_, i) => i * 1000 / HZ);
     if (raw !== 1) for (const { k, t } of crossings(at, times)) out.push({ name: k, key: m.marks.findIndex(q => t <= q.c), t, v: 1, lo: 0, hi: 0, miss: 1 });
