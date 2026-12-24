@@ -2,7 +2,7 @@
 
 An interactive site for learning MMA: 10 positions and 39 moves, each animated in 3D with steps, drills, counters and follow-ups, plus 22 written guides and a glossary.
 
-Live: https://mma.lulzx.com (also at https://cornerwork-mma.lulz.workers.dev)
+Live: https://mma.lulzx.com
 
 ## Run it
 
