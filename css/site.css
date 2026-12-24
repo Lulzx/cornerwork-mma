@@ -1,7 +1,12 @@
 :root{color-scheme:light dark;
-  --paper:light-dark(#fff,#1d1815);--ink:light-dark(#1b1512,#f7efe4);--soft:light-dark(#5b514a,#c3b7a8);--line:light-dark(#1b1512,#5d5148);--tint:light-dark(#fff3cf,#2b231d);
+  --paper:light-dark(#fff,#1d1815);--ink:light-dark(#1b1512,#f7efe4);--soft:light-dark(#5b514a,#c3b7a8);--line:light-dark(#1b1512,#5d5148);--tint:light-dark(#fff3cf,#2b231d);--edge:light-dark(#0004,#fff5);
   --yellow:#ffc629;--mat:#ffd75e;--black:#1b1512;--red:#c9210f;--blue:#1f4fb8;
   --out:cubic-bezier(.23,1,.32,1)}
+/* browsers from before light-dark(), such as iPhones older than iOS 17.5 */
+@supports not (color:light-dark(#fff,#000)){
+  :root{--paper:#fff;--ink:#1b1512;--soft:#5b514a;--line:#1b1512;--tint:#fff3cf;--edge:#0004}
+  @media(prefers-color-scheme:dark){:root{--paper:#1d1815;--ink:#f7efe4;--soft:#c3b7a8;--line:#5d5148;--tint:#2b231d;--edge:#fff5}}
+}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 html{scroll-padding-top:72px;-webkit-text-size-adjust:100%}
@@ -145,7 +150,7 @@ footer{background:var(--black);color:#f7efe4;padding:36px max(16px,calc((100vw -
 .guide article ul,.guide article ol{padding-left:22px}.guide article li{margin-top:8px}.guide article li::marker{font-weight:800}
 .guide article .note{margin-top:16px;max-width:none}.guide article .note p{margin:0;max-width:none}.note ul{margin:8px 0 10px;padding-left:20px;columns:2;column-gap:28px;font-weight:600}.guide .note li{break-inside:avoid;margin:0;padding:4px 0}
 /* a shaded edge shows when there is more table to the side; the page-coloured covers move with the table and hide it at either end */
-.table{--edge:light-dark(#0004,#fff5);overflow-x:auto;margin-top:18px;background:linear-gradient(90deg,var(--paper) 40%,transparent) 0 0/40px 100% no-repeat local,linear-gradient(270deg,var(--paper) 40%,transparent) 100% 0/40px 100% no-repeat local,linear-gradient(90deg,var(--edge),transparent) 0 0/14px 100% no-repeat scroll,linear-gradient(270deg,var(--edge),transparent) 100% 0/14px 100% no-repeat scroll}
+.table{overflow-x:auto;margin-top:18px;background:linear-gradient(90deg,var(--paper) 40%,transparent) 0 0/40px 100% no-repeat local,linear-gradient(270deg,var(--paper) 40%,transparent) 100% 0/40px 100% no-repeat local,linear-gradient(90deg,var(--edge),transparent) 0 0/14px 100% no-repeat scroll,linear-gradient(270deg,var(--edge),transparent) 100% 0/14px 100% no-repeat scroll}
 .table table{border-collapse:collapse;width:100%;font-size:.9375rem;line-height:1.4}
 .table th,.table td{text-align:left;vertical-align:top;padding:10px 16px 10px 0;border-bottom:1px solid var(--line)}
 .table thead th,.table thead td{border-bottom:2px solid var(--line)}.table tbody th{font-weight:800}

@@ -52,10 +52,11 @@ function thumbs(root) {
     host.addEventListener('focus', () => host.matches(':focus-visible') && on()); host.addEventListener('blur', off);
   });
 }
-function tick(now) {
+function tick(now) { requestAnimationFrame(tick); frame(now); } // the next frame is booked first, so an error in one never stops the rest
+function frame(now) {
   const dt = Math.min(60, now - last || 16); last = now; clock += dt / 1000;
-  if (!arrived) { if (views[0]) Rig.prepare(views[0].clip, 8); return requestAnimationFrame(tick); } // use the wait to work out the first animation
-  if ((views.length || queue.length) && !Rig.warm(12)) return requestAnimationFrame(tick); // build the fighters a little per frame; the page stays usable and its pictures stand in
+  if (!arrived) { if (views[0]) Rig.prepare(views[0].clip, 8); return; } // use the wait to work out the first animation
+  if ((views.length || queue.length) && !Rig.warm(12)) return; // build the fighters a little per frame; the page stays usable and its pictures stand in
   for (const end = now + (views.some(v => !v.clip.fix) ? 1 : 7); queue.length;) { // thumbnails share a few milliseconds of each frame
     const cv = queue[0]; if (cv.isConnected) { const m = MOVES[cv.dataset.m]; if (!Rig.prepare(m, Math.max(1, end - performance.now()))) break; shot(cv, m); cv.dataset.drawn = 1; }
     queue.shift(); if (performance.now() > end) break;
@@ -78,7 +79,6 @@ function tick(now) {
     if (v.cv.classList.contains('wait')) { v.cv.classList.remove('wait'); v.cv.style.background = ''; }
     v.onframe && v.onframe(v);
   }
-  requestAnimationFrame(tick);
 }
 addEventListener('resize', () => { $$('canvas[data-m]').forEach(cv => { if (cv.dataset.drawn && !queue.includes(cv)) queue.push(cv); }); views.forEach(v => v.dirty = true); });
 
