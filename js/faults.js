@@ -77,7 +77,7 @@ const Faults = (() => {
   function clip(id, n) {
     const key = id + '/' + n; if (made.has(key)) return made.get(key);
     const m = MOVES[id], f = F[id][n], todo = {}; for (const list of Object.keys(f.e).sort((a, b) => b.length - a.length)) for (const i of list.split(',')) todo[i] = f.e[list]; // a step named alone wins over a group
-    const keys = []; m.keys.forEach((k, i) => { const e = todo[i], q = { ...k, tap: null }; delete q.feet; delete q.on; delete q.land; if (i in todo || Object.keys(todo).some(x => +x < i)) { delete q.via; } if (e) { q.a = e.a !== undefined ? edit(k.a, e.a, keys, 'a') : k.a; q.b = e.b !== undefined ? edit(k.b, e.b, keys, 'b') : k.b; if (e.d) q.d = e.d; if ('hit' in e) { delete q.hit; delete q.give; } } if (m.p === 'submission') delete q.hit; keys.push(q); });
+    const keys = []; m.keys.forEach((k, i) => { const e = todo[i], q = { ...k, tap: null }; delete q.feet; delete q.on; delete q.land; if (i in todo || Object.keys(todo).some(x => +x < i)) { delete q.via; delete q.bow; } if (e) { q.a = e.a !== undefined ? edit(k.a, e.a, keys, 'a') : k.a; q.b = e.b !== undefined ? edit(k.b, e.b, keys, 'b') : k.b; if (e.d) q.d = e.d; if ('hit' in e) { delete q.hit; delete q.give; } } if (m.p === 'submission') delete q.hit; keys.push(q); });
     const c = Rig.timing({ id: 'f-' + key, p: m.p === 'submission' ? 'position' : m.p, cam: m.cam, fence: m.fence, keys, src: id, n: m.n }); made.set(key, c); return c;
   }
 

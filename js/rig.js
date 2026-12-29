@@ -121,6 +121,7 @@ const Rig = (() => {
     const P = {};
     for (const f of POINTS) P[f] = V.lerp(point(k0, f), point(k1, f), E[f] ?? e);
     if (k1.via && k0 !== k1) for (const f in k1.via) P[f] = V.mad(P[f], k1.via[f], Math.sin(Math.PI * (E[f] ?? e))); // the way round the other body on the way to this pose
+    if (k1.bow && k0 !== k1) for (const f in k1.bow) P[f] = V.mad(P[f], k1.bow[f], Math.sin(2 * Math.PI * (E[f] ?? e))); // a second bend: out one way first, then back the other, as when an arm slides under a neck
     if (P.neck[1] > 1) for (const f of ['lf', 'rf']) { const a = point(k0, f), b = point(k1, f), d = Math.hypot(a[0] - b[0], a[2] - b[2]); if (d > .06 && a[1] < .13 && b[1] < .13) P[f][1] += Math.min(.07, d * .22) * Math.sin(Math.PI * e); } // a step leaves the mat
     const dir = (f, def) => turnTo(k0[f] || def, k1[f] || def, f === 'pf' ? E.hip : f === 'cf' || f === 'look' ? E.neck : e);
     const J = {};
