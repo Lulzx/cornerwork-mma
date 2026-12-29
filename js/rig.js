@@ -861,7 +861,7 @@ const Rig = (() => {
     fence.visible = view.clip.fence !== undefined; if (fence.visible) fence.position.set(view.clip.fence, 0, 0);
     const az = view.az * Math.PI / 180, el = view.el * Math.PI / 180, asp = w / h;
     if (!view.clip.marks) timing(view.clip);
-    const f = frame(view.clip, view.clip.cam[0], view.clip.cam[1], asp), d = f.d * (view.zoom || 1), c = view.focus || f.c;
+    const f = frame(view.clip, view.clip.cam[0], view.clip.cam[1], asp), d = (view.dist || f.d) * (view.zoom || 1), c = view.focus || f.c;
     camera.position.set(c[0] + Math.sin(az) * Math.cos(el) * d, Math.max(.05, c[1] + Math.sin(el) * d), c[2] + Math.cos(az) * Math.cos(el) * d);
     camera.up.set(0, 1, 0); camera.lookAt(c[0], c[1], c[2]); camera.aspect = asp;
     if (view.shift) camera.setViewOffset(w, h, -view.shift[0] * w, -view.shift[1] * h, w, h); else camera.clearViewOffset();
@@ -876,10 +876,14 @@ const Rig = (() => {
       star.scale.setScalar((view.clip.p === 'submission' ? .45 : 1) * (.7 + .4 * EASE.out(clamp((s.blow.since + 40) / 200, 0, 1)))); star.children.forEach(o => { o.material.opacity = clamp((320 - s.blow.since) / 160, 0, 1); });
     }
     renderer.setClearColor(0, 0); renderer.render(scene, camera);
+    { // what was drawn and how to find any point of it on the canvas, for the measurements js/physics.js draws on top
+      const m = new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;
+      view.S = { A, B, s }; view.project = p => { const q = m[3] * p[0] + m[7] * p[1] + m[11] * p[2] + m[15], x = ((m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12]) / q * .5 + .5) * w; return [view.mirror ? w - x : x, (.5 - (m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13]) / q * .5) * h]; };
+    }
     const g = cv.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
     if (view.mirror) { g.translate(w, 0); g.scale(-1, 1); }
     g.globalAlpha = view.alpha === undefined ? 1 : view.alpha; g.drawImage(renderer.domElement, 0, 0, w, h); g.globalAlpha = 1;
     return true;
   }
-  return { draw, warm, frame, state, posed, overlap, selfOverlap, prepare, sample, timing, join, TAP, V, ready: () => ok };
+  return { draw, BUILD, warm, frame, state, posed, overlap, selfOverlap, prepare, sample, timing, join, TAP, V, ready: () => ok };
 })();

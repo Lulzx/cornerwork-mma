@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Cornerwork MMA guide</title>
-<meta name="description" content="Learn mixed martial arts move by move: 49 animated positions, strikes, takedowns, submissions and escapes with steps, drills and counters, plus guides to rules, scoring, tactics, training and safety.">
+<meta name="description" content="An interactive textbook of mixed martial arts: 49 animated techniques you can measure and compare with their mistakes, ten principles with working models, a map of the sport, puzzles, guides and a training journal.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta property="og:title" content="Cornerwork MMA guide">
 <meta property="og:description" content="Animated positions, strikes, takedowns and submissions, each with the moves that beat it.">
@@ -11,12 +11,21 @@
 <link rel="manifest" href="site.webmanifest"><link rel="apple-touch-icon" href="img/icon-180.png"><meta name="theme-color" content="#1b1512">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=League+Gothic&family=Libre+Franklin:wght@400;600;800&display=swap">
-<link rel="stylesheet" href="css/site.css?v=008eeaec">
-<script defer src="js/rig.js?v=0604e92b"></script>
-<script defer src="js/moves.js?v=3813b114"></script>
+<link rel="stylesheet" href="css/site.css?v=7940ad17">
+<script defer src="js/rig.js?v=1d8de867"></script>
+<script defer src="js/moves.js?v=a9e14bf4"></script>
 <script defer src="js/learn.js?v=94764218"></script>
+<script defer src="js/physics.js?v=b42c9ed9"></script>
+<script defer src="js/faults.js?v=ad207cd7"></script>
+<script defer src="js/chapters.js?v=c717adb5"></script>
+<script defer src="js/principles.js?v=f3b501af"></script>
+<script defer src="js/figures.js?v=00bb6536"></script>
+<script defer src="js/trouble.js?v=26b922b5"></script>
+<script defer src="js/scenes.js?v=b059064d"></script>
+<script defer src="js/journal.js?v=50cb7c87"></script>
 <script defer src="js/sound.js?v=3447fedc"></script>
-<script defer src="js/app.js?v=f4f70005"></script>
+<script defer src="js/book.js?v=982f5de0"></script>
+<script defer src="js/app.js?v=7a0ab516"></script>
 <!-- drawing only: the page is readable before these arrive -->
 <script defer fetchpriority="low" src="js/three.min.js?v=9274bbce"></script>
 <script defer fetchpriority="low" src="js/body-data.js?v=09c1eca0"></script>
@@ -27,12 +36,12 @@
 <header class="top">
   <a class="logo" href="#home">Cornerwork</a>
   <nav aria-label="Main">
-    <a href="#moves">Moves</a><a href="#positions">Positions</a><a href="#guides">Learn</a><a href="#combos">Combos</a><a href="#quiz">Quiz</a>
+    <a href="#principles">Principles</a><a href="#moves">Moves</a><a href="#positions">Map</a><a href="#mistakes">Mistakes</a><a href="#decide">Decide</a><a href="#guides">Guides</a><a href="#journal">Journal</a>
   </nav>
 </header>
 <main id="main" tabindex="-1"><section class="band on-yellow hero"><div class="say"><h1 tabindex="-1">See how every move works, and what beats it</h1>
-    <p class="lead">49 positions, strikes, takedowns and submissions from the eight arts behind modern MMA. Turn each one around, slow it down and step through it.</p>
-    <div class="go"><a class="btn solid" href="#stance">Start with the stance</a><a class="btn" href="#moves">Browse all moves</a></div><noscript><p style="margin-top:16px">This guide draws its animations with JavaScript. Please turn it on.</p></noscript></div>
+    <p class="lead">An interactive textbook of mixed martial arts. 49 techniques you can turn around, slow down, measure and take apart.</p>
+    <div class="go"><a class="btn solid" href="#stance">Start with the stance</a><a class="btn" href="#mistakes">What went wrong today?</a></div><noscript><p style="margin-top:16px">This guide draws its animations with JavaScript. Please turn it on.</p></noscript></div>
     <div class="pic"><canvas class="wait"></canvas></div></section></main>
 <script>/* the first screen above matches home() in app.js; other pages start blank */if(!/^#?(home)?$/.test(location.hash))document.getElementById('main').textContent=''</script>
 <footer>

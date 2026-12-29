@@ -6,9 +6,8 @@ const has = id => Object.hasOwn(MOVES, id), placeName = id => id === 'finish' ? 
 const low = n => n.startsWith('Thai') ? n : n[0].toLowerCase() + n.slice(1); // a name in the middle of a sentence
 const PLAN = PATH.flatMap(p => p.ids);
 
-/* what this visitor has marked as learned, kept in their browser */
-const learned = new Set((() => { try { return JSON.parse(localStorage.getItem('cornerwork.learned')) || []; } catch { return []; } })());
-const keep = () => { try { localStorage.setItem('cornerwork.learned', JSON.stringify([...learned])); } catch {} };
+/* a move counts as learned from level 3 up: js/journal.js keeps the levels */
+const learned = { has: id => Journal.level(id) >= 3, get size() { return all.filter(m => learned.has(m.id)).length; } };
 
 /* ---------- drawing loop ---------- */
 let views = [], queue = [], clock = 0, last = 0, arrived = false;
@@ -55,28 +54,31 @@ function thumbs(root) {
 function tick(now) { requestAnimationFrame(tick); frame(now); } // the next frame is booked first, so an error in one never stops the rest
 function frame(now) {
   const dt = Math.min(60, now - last || 16); last = now; clock += dt / 1000;
-  if (!arrived) { if (views[0]) Rig.prepare(views[0].clip, 8); return; } // use the wait to work out the first animation
-  if ((views.length || queue.length) && !Rig.warm(12)) return; // build the fighters a little per frame; the page stays usable and its pictures stand in
-  for (const end = now + (views.some(v => !v.clip.fix) ? 1 : 7); queue.length;) { // thumbnails share a few milliseconds of each frame
+  for (const v of views) if (v.paint && v.cv.isConnected && (v.play || v.dirty)) { const r = v.cv.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) continue; v.dirty = false; size(v.cv); if (v.cv.width) v.paint(v, dt); } // flat figures need no fighters
+  if (!arrived) { const v = views.find(v => !v.paint && !v.live); if (v) Rig.prepare(v.clip, 8); return; } // use the wait to work out the first animation
+  if ((views.some(v => !v.paint) || queue.length) && !Rig.warm(12)) return; // build the fighters a little per frame; the page stays usable and its pictures stand in
+  for (const end = now + (views.some(v => !v.paint && !v.live && !v.clip.fix) ? 1 : 7); queue.length;) { // thumbnails share a few milliseconds of each frame
     const cv = queue[0]; if (cv.isConnected) { const m = MOVES[cv.dataset.m]; if (!Rig.prepare(m, Math.max(1, end - performance.now()))) break; shot(cv, m); cv.dataset.drawn = 1; }
     queue.shift(); if (performance.now() > end) break;
   }
   for (const v of views) {
-    if (!v.cv.isConnected) continue; const r = v.cv.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) continue;
-    if (!v.clip.fix) { v.dirty = true; if (!Rig.prepare(v.clip, 11)) { v.onframe && v.onframe(v); continue; } } // work out body contact before the first frame
+    if (v.paint || !v.cv.isConnected) continue; const r = v.cv.getBoundingClientRect(); if (r.bottom < 0 || r.top > innerHeight) continue;
+    if (v.tick) v.tick(dt); if (v.follow) { const f = v.follow; if (v.t !== f.t) v.dirty = true; v.t = f.t; v.az = f.az; v.el = f.el; }
+    if (!v.live && !v.clip.fix) { v.dirty = true; if (!Rig.prepare(v.clip, 11)) { v.onframe && v.onframe(v); continue; } } // work out body contact before the first frame
     if (v.play) { const was = v.t; v.t = v.wait ? v.wait(was, dt) : was + dt * v.speed; if (v.sound && v.t !== was) Sound.play(v.clip, was, v.t, v.speed); if (v.t > v.clip.total + 500) { v.t = 0; v.onloop && v.onloop(v); } }
     if (v.to) { const k = 1 - Math.exp(-dt / 90); v.az += (v.to.az - v.az) * k; v.el += (v.to.el - v.el) * k; if (Math.abs(v.to.az - v.az) + Math.abs(v.to.el - v.el) < .2) v.to = null; v.dirty = true; }
-    if (!v.play && !v.dirty && calm) continue; v.dirty = false;
+    if (!v.play && !v.dirty && (calm || v.plain)) continue; v.dirty = false;
     if (v.near) { // closer in, the camera follows what matters: the blow or the hold, otherwise the hands and necks
       const asp = v.cv.clientWidth / v.cv.clientHeight || 1, k = calm ? 1 : 1 - Math.exp(-dt / 110); v.zoom += (v.near - v.zoom) * k; if (Math.abs(v.near - v.zoom) < .003) v.zoom = v.near; else v.dirty = true;
       const { A, B, s } = Rig.state(v.clip, v.t), hit = s.k.hit, at = hit ? (hit[0] === 'a' ? A : B)[hit.slice(2)] : [0, 1, 2].map(x => (A.neck[x] + B.neck[x] + A.lw[x] + A.rw[x]) / 4), c = Rig.frame(v.clip, ...v.clip.cam, asp).c;
       v.poi = v.poi ? v.poi.map((p, x) => p + (at[x] - p) * (calm ? 1 : 1 - Math.exp(-dt / 180))) : at; const w = Math.min(1, (1 - v.zoom) * 1.9); v.focus = c.map((p, x) => p + (v.poi[x] - p) * w);
     }
     size(v.cv); v.clock = calm ? 0 : clock; // the figures fade across the loop point rather than snapping back
-    v.alpha = v.play ? Math.min(1, Math.max(0, (v.clip.total + 500 - v.t) / 220), v.t / 160 + .05) : 1;
+    v.alpha = v.play ? Math.min(1, Math.max(0, (v.clip.total + 500 - v.t) / 220), v.t / 160 + .05) : v.follow && v.follow.play ? v.follow.alpha : 1;
     const drawn = Rig.draw(v.cv, v); if (drawn === 'later') { v.dirty = true; break; } // no graphics just now: what is on screen stays
     if (!drawn) { v.cv.replaceWith(Object.assign(document.createElement('p'), { textContent: 'This browser cannot draw the 3D figures. The written steps still cover the whole move.', className: 'lead' })); views = views.filter(x => x !== v); break; }
     if (v.cv.classList.contains('wait')) { v.cv.classList.remove('wait'); v.cv.style.background = ''; }
+    if (v.layers) Phys.paint(v, v.layers, v.who); // measurements on top of the fighters
     v.onframe && v.onframe(v);
   }
 }
@@ -102,7 +104,7 @@ function pose(host, [q, right, wrong, , why], more, done) {
     $('.why', host).innerHTML = `<p><strong>${ok ? 'Right.' : 'Not quite.'}</strong> ${why}</p>${more}`; done(ok);
   });
 }
-const card = (id, why) => { const m = MOVES[id]; return `<a class="card" href="#${id}">${learned.has(id) ? '<span class="done">Learned</span>' : ''}${pic(id)}<div><h3>${m.n}</h3>${why ? `<p>${why}</p>` : `<small>${m.p === 'position' ? 'Position' : style[m.d].n} · ${LEVEL[m.lv]}</small>`}</div></a>`; };
+const card = (id, why) => { const m = MOVES[id]; return `<a class="card" href="#${id}">${Journal.level(id) ? `<span class="done">Level ${Journal.level(id)}</span>` : ''}${pic(id)}<div><h3>${m.n}</h3>${why ? `<p>${why}</p>` : `<small>${m.p === 'position' ? 'Position' : style[m.d].n} · ${LEVEL[m.lv]}</small>`}</div></a>`; };
 
 /* ---------- stage: canvas, orbit, transport ---------- */
 const ICON = { play: '<svg viewBox="0 0 18 18"><path d="M3 1l13 8-13 8z"/></svg>', pause: '<svg viewBox="0 0 18 18"><path d="M3 1h4v16H3zM11 1h4v16h-4z"/></svg>', prev: '<svg viewBox="0 0 18 18"><path d="M2 1h3v16H2zM16 1v16L6 9z"/></svg>', next: '<svg viewBox="0 0 18 18"><path d="M13 1h3v16h-3zM2 1l10 8-10 8z"/></svg>' };
@@ -176,17 +178,18 @@ function home() {
   const reel = ['highkick', 'double', 'cross', 'hipthrow', 'armbar', 'backkick', 'knee', 'triangle'];
   const todo = PLAN.find(id => !learned.has(id));
   main.innerHTML = `<section class="band on-yellow hero"><div class="say"><h1 tabindex="-1">See how every move works, and what beats it</h1>
-    <p class="lead">${all.length} positions, strikes, takedowns and submissions from the eight arts behind modern MMA. Turn each one around, slow it down and step through it.</p>
-    <div class="go">${todo ? `<a class="btn solid" href="#${todo}">${learned.size ? 'Continue: ' + MOVES[todo].n : 'Start with the stance'}</a>` : ''}<a class="btn" href="#moves">Browse all moves</a></div></div>
+    <p class="lead">An interactive textbook of mixed martial arts. ${all.length} techniques you can turn around, slow down, measure and take apart.</p>
+    <div class="go">${todo ? `<a class="btn solid" href="#${todo}">${learned.size ? 'Continue: ' + MOVES[todo].n : 'Start with the stance'}</a>` : ''}<a class="btn" href="#mistakes">What went wrong today?</a></div></div>
     <div class="pic"><canvas id="reel"${simple ? '' : ' class="wait"'} role="img" aria-label="Two animated fighters demonstrating moves"></canvas><div class="now"><button id="hush"></button><a id="now" href="#highkick"></a></div></div></section>
-  <section class="band"><div class="head"><h2>Eight arts, one sport</h2><p>Each brings something the others lack, and each has to change once the rules allow everything.</p></div>
+  <section class="band"><h2>What is in the book</h2><ol class="contents">${book.contents().map(([id, n, t]) => `<li><a href="#${id}"><b>${n}</b><span>${t}</span></a></li>`).join('')}</ol></section>
+  <section class="band tint"><div class="head"><h2>Eight arts, one sport</h2><p>Each brings something the others lack, and each has to change once the rules allow everything.</p></div>
     <div class="styles">${STYLES.map(s => `<a href="#style-${s.id}">${pic(s.show)}<div><h3>${s.n}</h3><p>${s.line}</p></div></a>`).join('')}</div></section>
-  <section class="band tint"><div class="head"><h2>Where every exchange begins</h2><p>Know the ten positions first. Every technique starts in one and ends in another.</p></div>
+  <section class="band"><div class="head"><h2>Where every exchange begins</h2><p>Know the ten positions first. Every technique starts in one and ends in another.</p></div>
     <div class="row" tabindex="0" role="group" aria-label="Positions">${all.filter(m => m.p === 'position').map(m => card(m.id)).join('')}</div>
     <div class="go"><a class="btn solid" href="#positions">Open the position map</a></div></section>
-  <section class="band"><div class="head"><h2>A ten-week order to learn it in</h2><p>Defence comes early on purpose. Mark moves as learned and your progress stays in this browser.</p></div>
-    <ol class="path">${PATH.map(p => { const n = p.ids.filter(i => learned.has(i)).length; return `<li><div><h3>${p.n}</h3><small>${p.w}</small></div><div class="links">${p.ids.map(i => `<a class="chip ${learned.has(i) ? 'got' : ''}" href="#${i}">${MOVES[i].n}</a>`).join('')}</div><div><div class="bar"><i style="width:${n / p.ids.length * 100}%"></i></div><small>${n} of ${p.ids.length} learned</small></div></li>`; }).join('')}</ol></section>
-  <section class="band tint"><div class="head"><h2>Know the sport, not just the moves</h2><p>Short guides to the rules, scoring, tactics, training and staying healthy.</p></div>
+  <section class="band tint"><div class="head"><h2>A ten-week order to learn it in</h2><p>Defence comes early on purpose. A technique counts here once you put it at level 3, which means you can show it slowly.</p></div>
+    <ol class="path">${PATH.map(p => { const n = p.ids.filter(i => learned.has(i)).length; return `<li><div><h3>${p.n}</h3><small>${p.w}</small></div><div class="links">${p.ids.map(i => `<a class="chip ${learned.has(i) ? 'got' : ''}" href="#${i}">${MOVES[i].n}</a>`).join('')}</div><div><div class="bar"><i style="width:${n / p.ids.length * 100}%"></i></div><small>${n} of ${p.ids.length} at level 3</small></div></li>`; }).join('')}</ol></section>
+  <section class="band"><div class="head"><h2>Know the sport, not just the moves</h2><p>Short guides to the rules, scoring, tactics, training and staying healthy.</p></div>
     <div class="grid">${['how-fights-work', 'scoring', 'defence', 'ground', 'problems', 'solo', 'health', 'first-months'].map(id => guideCard(guide[id])).join('')}</div>
     <div class="go"><a class="btn solid" href="#guides">See all ${GUIDES.length} guides</a><a class="btn" href="#glossary">Open the glossary</a></div></section>
   <section class="band blue"><div class="two three"><div><h2>Put strikes together</h2><p class="lead">Queue up punches, kicks and a takedown, then watch them flow as one sequence.</p><div class="go"><a class="btn" style="border-color:#fff" href="#combos">Build a combination</a></div></div>
@@ -218,45 +221,6 @@ function library(d) {
   $('#q').oninput = e => { filter.q = e.target.value; show(); }; $('#lv').onchange = e => { filter.lv = e.target.value; show(); };
   $('#d').onchange = e => { refine = true; location.hash = e.target.value ? 'style-' + e.target.value : 'moves'; };
   $$('[data-p]').forEach(b => b.onclick = () => { filter.p = b.dataset.p; show(); }); show();
-}
-
-function detail(m) {
-  const after = PLAN.includes(m.id) && PLAN[PLAN.indexOf(m.id) + 1];
-  const pos = m.p === 'position', steps = m.keys.map((k, i) => ({ k, i })).filter(x => x.k.t);
-  main.innerHTML = `<section class="band on-yellow"><div class="meta"><a href="#style-${m.d}">${style[m.d].n}</a><span>${PHASES[m.p]}</span><span>${LEVEL[m.lv]}</span>${pos ? '' : `<span>Starts in <a href="#${m.from}">${placeName(m.from)}</a></span><span>Ends in ${m.to === 'finish' ? 'a finish' : `<a href="#${m.to}">${placeName(m.to)}</a>`}</span>`}</div>
-    <h1 tabindex="-1">${m.n}</h1>${m.aka ? `<p>Also called ${m.aka}</p>` : ''}<p class="lead">${m.sum}</p>
-    <div class="play">${stageHTML('Animation of ' + m.n + '. Arrow keys step, space plays or pauses.')}<div><ol class="steps">${steps.map(({ k, i }) => `<li><button data-i="${i}"><b>${k.t}</b>${k.x}</button></li>`).join('')}</ol>
-    <div class="go"><button class="btn" id="learn"></button>${after ? `<a class="btn" href="#${after}">Next in the plan: ${MOVES[after].n}</a>` : ''}</div></div></div></section>
-  <section class="band"><div class="two"><div><h2>What makes it work</h2><ul>${m.good.map(x => `<li>${x}</li>`).join('')}</ul></div><div><h2>Common mistakes</h2><ul>${m.bad.map(x => `<li>${x}</li>`).join('')}</ul></div></div>${m.note ? `<p class="note">${m.note}</p>` : ''}</section>
-  <section class="band tint"><div class="head"><h2>Use it and practise it</h2><p>New to partner work? Go slowly and agree how hard first.</p></div><div class="use">${['When to use it', 'On your own', 'With a partner'].map((h, i) => `<div><h3>${h}</h3><p>${PRACTICE[m.id][i]}</p></div>`).join('')}</div>
-    ${GUIDES.some(g => g.see.includes(m.id)) ? `<h3 class="more">Read about it</h3><div class="links">${GUIDES.filter(g => g.see.includes(m.id)).map(g => `<a class="chip" href="#guide-${g.id}">${g.n}</a>`).join('')}</div>` : ''}</section>
-  <section class="band blue"><div class="head"><h2>${pos ? 'What to watch for' : 'What beats it'}</h2><p>Blue’s best answers. Open one to see it from the other side.</p></div><div class="grid">${m.ctr.map(([id, why]) => card(id, why)).join('')}</div></section>
-  <section class="band"><div class="head"><h2>Where to go next</h2><p>${pos ? 'Moves that start here or flow from it.' : 'What tends to open up straight after.'}</p></div><div class="grid">${m.next.filter(id => id !== m.id).map(id => card(id)).join('')}</div></section>`;
-  const v = stage(m, i => $$('.steps button').forEach(b => +b.dataset.i === i ? b.setAttribute('aria-current', 'step') : b.removeAttribute('aria-current')));
-  $$('.steps button').forEach(b => b.onclick = () => { v.go(+b.dataset.i); if (innerWidth <= 900) $('.stage').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); });
-  const btn = $('#learn'), txt = () => { const on = learned.has(m.id); btn.textContent = on ? 'Learned. Undo?' : 'Mark as learned'; btn.classList.toggle('solid', !on); }; txt();
-  btn.onclick = () => { learned.has(m.id) ? learned.delete(m.id) : learned.add(m.id); keep(); txt(); };
-}
-
-const SPOT = { stance: [50, 8], clinch: [17, 21], overunder: [83, 21], headlock: [17, 41], guard: [50, 37], side: [83, 48], turtle: [17, 61], mount: [50, 63], half: [83, 74], back: [17, 81], finish: [50, 93] };
-let spot = 'stance';
-function positions() {
-  main.innerHTML = `<section class="band on-yellow"><h1 tabindex="-1">Position map</h1><p class="lead">A fight moves between these places. Choose one to see every technique that leaves it and where it lands you.</p>
-    <div class="mapwrap"><div class="map" id="map"><svg aria-hidden="true"></svg>${Object.entries(SPOT).map(([id, [x, y]]) => id === 'finish' ? `<div class="node end" style="left:${x}%;top:${y}%"><span style="text-align:center">Finish</span></div>` : `<button class="node" data-id="${id}" style="left:${x}%;top:${y}%">${pic(id, true)}<span class="name">${MOVES[id].n}</span></button>`).join('')}</div>
-    <div class="side"><canvas id="pv" role="img" aria-label="Selected position"></canvas><div id="info" aria-live="polite"></div></div></div></section>`;
-  const v = { cv: $('#pv'), clip: MOVES[spot], t: 0, az: 0, el: 0, speed: .8, play: !calm, dirty: true }; views.push(v);
-  const edges = all.filter(m => m.p !== 'position' && m.from !== m.to), svg = $('#map svg');
-  const draw = () => {
-    const w = svg.clientWidth, h = svg.clientHeight, P = id => [SPOT[id][0] / 100 * w, SPOT[id][1] / 100 * h], done = new Set();
-    svg.innerHTML = [...edges].sort((a, b) => (a.from === spot) - (b.from === spot)).map(m => { const [x, y] = P(m.from), [X, Y] = P(m.to), id = m.from + m.to; if (done.has(id)) return ''; done.add(id); const c = [(x + X) / 2 + (Y - y) * (Math.abs(X - x) < 9 ? (Math.abs(Y - y) > h * .4 ? .48 : .18) : .14), (y + Y) / 2 - (X - x) * .14]; return `<path class="${m.from === spot ? 'hot' : ''}" d="M${x} ${y}Q${c} ${X} ${Y}"/>`; }).join('');
-  };
-  const pick = id => {
-    spot = id; const m = MOVES[id]; v.clip = m; v.t = calm ? still(m) : 0; [v.az, v.el] = m.cam; v.dirty = true;
-    $$('.node[data-id]').forEach(b => b.setAttribute('aria-pressed', b.dataset.id === id)); draw();
-    const out = all.filter(x => x.p !== 'position' && x.from === id), who = x => x.from === 'stance' || ['clinch', 'overunder'].includes(x.from) ? '' : x.bottom ? 'From underneath' : 'From on top';
-    $('#info').innerHTML = `<h2 style="margin-top:18px"><a href="#${id}">${m.n}</a></h2><p style="margin-top:8px">${m.sum}</p>${out.some(x => x.to === id) ? `<h3 style="margin-top:20px">Without leaving</h3><div class="links" style="margin-top:8px">${out.filter(x => x.to === id).map(x => `<a class="chip" href="#${x.id}">${x.n}</a>`).join('')}</div>` : ''}<h3 style="margin-top:20px">Where it can lead</h3><ul class="exits" style="margin-top:8px">${out.some(x => x.to !== id) ? out.filter(x => x.to !== id).map(x => `<li><a href="#${x.id}"><span>${x.n}</span><small>${[who(x), 'to ' + low(placeName(x.to))].filter(Boolean).join(', ')}</small></a></li>`).join('') : m.next.map(n => `<li><a href="#${n}"><span>${MOVES[n].n}</span><small>often follows</small></a></li>`).join('')}</ul>`;
-  };
-  $$('.node[data-id]').forEach(b => b.onclick = () => { pick(b.dataset.id); if (innerWidth <= 900) $('#pv').scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'start' }); }); pick(spot); const ro = new ResizeObserver(draw); ro.observe(svg);
 }
 
 const PRESETS = [['One-two', 'jab', 'cross'], ['One-two-three', 'jab', 'cross', 'hook'], ['One-two, low kick', 'jab', 'cross', 'lowkick'], ['Cross to the liver', 'jab', 'cross', 'bodyhook'], ['Low then high', 'lowkick', 'cross', 'highkick'], ['Jab, overhand, double', 'jab', 'overhand', 'double'], ['Hook to low kick', 'cross', 'hook', 'lowkick']];
@@ -423,14 +387,16 @@ function rounds() {
     at = left = made = 0; held = false; seen = new Set(); bag = []; prev = ''; last = Date.now(); setup.hidden = true; bout.hidden = false; $('#hold').textContent = 'Pause'; timer = setInterval(tick, 100); enter(); tick(); need = () => timer && !held; light(); $('#hold').focus({ preventScroll: true }); scrollTo(0, 0); };
   $('#hold').onclick = () => { tick(); if (!timer) return; held = !held; $('#hold').textContent = held ? 'Carry on' : 'Pause'; if (held) hush(); light(); }; $('#end').onclick = () => finish(false); leave = stop;
 }
+const book = Book({ $, $$, main, all, calm, style, LEVEL, has, placeName, low, PLAN, card, pic, thumbs, esc, link, plain, mix, recall, draw, before, stageHTML, stage, chain, PRESETS, LINKS, ICON, still, add: v => views.push(v), remove: v => { views = views.filter(x => x !== v); } });
 function route(back) {
   if (leave) leave(); leave = need = null; light();
   let id = ''; try { id = decodeURIComponent(location.hash.slice(1)); } catch {} views = []; queue = [];
-  const own = { moves: () => library(''), positions, combos, rounds, quiz, know, guides: () => guides(back), glossary }, page = Object.hasOwn(own, id) && own[id], [gid, at] = id.startsWith('guide-') ? id.slice(6).split('/') : [], text = gid && Object.hasOwn(guide, gid) && guide[gid], art = id.startsWith('style-') && Object.hasOwn(style, id.slice(6));
-  if (page) page(); else if (text) reading(text); else if (art) library(id.slice(6)); else if (has(id)) detail(MOVES[id]); else home();
-  thumbs(main); const h = $('h1', main); document.title = page || text || has(id) || art ? `${h.textContent} | Cornerwork MMA guide` : 'Cornerwork MMA guide';
-  const sec = text || id === 'glossary' ? 'guides' : id === 'know' ? 'quiz' : id === 'rounds' ? 'combos' : page && id !== 'moves' ? id : has(id) || art || page ? 'moves' : ''; $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
-  return text && $('#part-' + (parseInt(at) || 0)); // a link can point at one part of a guide
+  const own = { ...book.pages, moves: () => library(''), combos, rounds, quiz, know, guides: () => guides(back), glossary }, page = Object.hasOwn(own, id) && own[id], deep = !page && book.path(id), [gid, at] = id.startsWith('guide-') ? id.slice(6).split('/') : [], text = gid && Object.hasOwn(guide, gid) && guide[gid], art = id.startsWith('style-') && Object.hasOwn(style, id.slice(6));
+  let jump = null; if (page) page(); else if (text) reading(text); else if (art) library(id.slice(6)); else if (deep) jump = deep[0](); else home();
+  thumbs(main); const h = $('h1', main); document.title = page || text || deep || art ? `${h.textContent} | Cornerwork MMA guide` : 'Cornerwork MMA guide';
+  const sec = text || id === 'glossary' ? 'guides' : ['know', 'quiz', 'rounds', 'combos'].includes(id) ? 'decide' : id === 'physics' ? 'principles' : id === 'coach' ? 'journal' : deep ? deep[1] : page ? id : art ? 'moves' : ''; $$('.top nav a').forEach(a => a.getAttribute('href') === '#' + sec ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
+  const tab = $('.top nav [aria-current]'), bar = tab && tab.parentNode; if (bar && bar.scrollWidth > bar.clientWidth) bar.scrollLeft = tab.offsetLeft - bar.offsetLeft - 40; // the menu slides sideways on a phone
+  return jump || text && $('#part-' + (parseInt(at) || 0)); // a link can point at one part of a guide
 }
 // browsers allow sound only after the visitor has clicked or pressed a key
 // Start the sound straight away where the browser allows it; otherwise the first click, tap or key press anywhere starts it
@@ -441,7 +407,7 @@ history.scrollRestoration = 'manual';
 const spots = (() => { try { return JSON.parse(sessionStorage.getItem('cornerwork.scroll')) || {}; } catch { return {}; } })();
 const entry = () => { if (!history.state?.key) history.replaceState({ key: Date.now().toString(36) + Math.random().toString(36).slice(2, 6) }, ''); return history.state.key; };
 let here = entry();
-addEventListener('hashchange', () => { hush(); spots[here] = scrollY; here = entry(); const seenBefore = here in spots, part = route(seenBefore); $(part ? 'h2' : 'h1', part || main).focus({ preventScroll: true }); if (part && !seenBefore) part.scrollIntoView(); else scrollTo(0, spots[here] || 0); });
+addEventListener('hashchange', () => { hush(); spots[here] = scrollY; here = entry(); const seenBefore = here in spots, part = route(seenBefore); $(part && !$('h1', part) ? 'h2' : 'h1', part || main).focus({ preventScroll: true }); if (part && !seenBefore) part.scrollIntoView(); else scrollTo(0, spots[here] || 0); });
 addEventListener('pagehide', () => { spots[here] = scrollY; try { sessionStorage.setItem('cornerwork.scroll', JSON.stringify(spots)); } catch {} });
 $('#skip').onclick = e => { e.preventDefault(); main.focus(); };
 const first = route(true); if (first && !(here in spots)) first.scrollIntoView(); else scrollTo(0, spots[here] || 0); requestAnimationFrame(tick);

@@ -1,6 +1,6 @@
 /* Every position and move: coaching text plus the keyframes that animate it.
    k(ms to arrive, ms to hold, red pose, blue pose, step title, step text, options) */
-const { MOVES, STYLES, PATH, PHASES } = (() => {
+const { MOVES, STYLES, PATH, PHASES, POSE } = (() => {
   const DIRS = ['pf', 'cf', 'look', 'hu', 'le', 're', 'lk', 'rk', 'lt', 'rt'];
   const at = (x, z, yaw, p) => { // stance-frame pose [forward, up, right] -> world
     const c = Math.cos(yaw * Math.PI / 180), s = Math.sin(yaw * Math.PI / 180), rot = v => [v[0] * c - v[2] * s, v[1], v[0] * s + v[2] * c], o = {};
@@ -651,5 +651,5 @@ const { MOVES, STYLES, PATH, PHASES } = (() => {
     { n: 'Take them down', w: 'Weeks 5–6', ids: ['double', 'single', 'ouchi', 'side', 'mount'] },
     { n: 'Survive underneath', w: 'Weeks 7–8', ids: ['guard', 'elbowescape', 'upa', 'hipbump'] },
     { n: 'Finish', w: 'Weeks 9–10', ids: ['gnp', 'back', 'rnc', 'armbar', 'guillotine'] }];
-  return { MOVES: byId, STYLES, PATH, PHASES };
+  return { MOVES: byId, STYLES, PATH, PHASES, POSE: { A, B, at, ST } };
 })();
