@@ -385,14 +385,14 @@ const Rig = (() => {
     return { cuts, short: t => t - cuts.reduce((s, c) => s + (t <= c.b ? 0 : t >= c.b + c.h ? c.h - c.p : (t - c.b) * (1 - c.p / c.h)), 0),
       own: t => { let r = t; for (const c of cuts) { if (t < c.at) break; const u = (t - c.at) / c.p, e = c.p / c.h; if (u >= 1) r += c.h - c.p; else { r = c.b + c.h * (((2 * e - 2) * u + 3 - 3 * e) * u * u + e * u); break; } } return r; } };
   };
-  const EARLY = .7, INTO = 16, LAP = 18, ROOM = .8, HEAVY = 6, KICKS = new Set(['lowkick', 'highkick', 'teep', 'sidekick']); // a punch hands over this far before it is home, as the next one loads; a kicking foot comes down first
+  const EARLY = .7, INTO = 16, LAP = 18, ROOM = .8, HEAVY = 6, SHOOT = 12, KICKS = new Set(['lowkick', 'highkick', 'teep', 'sidekick']); // a punch hands over this far before it is home, as the next one loads; a kicking foot comes down first. Before a shot the body needs time to stop rising, or it would have to drop faster than it can fall
   const REACH = 50; // extra frames of melting for each metre between the two poses
   function join(moves) {
     const keys = [], marks = [], parts = [], ms = 1000 / HZ; let at = 0, lap = 0, into = 0; // at: the frame of the joined film where the next part starts
     const apart = (p, k) => Math.max(...['a', 'b'].flatMap(w => ['hip', 'neck', 'lf', 'rf', 'lh', 'rh'].map(j => [p[w][j], k[w][j]]).filter(([x, y]) => x && y && typeof x[0] === 'number' && typeof y[0] === 'number').map(([x, y]) => V.len(V.sub(x, y)))));
     moves.forEach((m, n) => {
       if (!m.marks) timing(m); const { short, own } = hurry(m), next = moves[n + 1], last = m.keys.length - 1, from = Math.max(0, Math.floor(m.marks[1].a / ms) - (n ? lap - into : 30)), off = (at - from) * ms;
-      const soon = next ? Math.min(26, LAP + (m.id === 'overhand' || next.p === 'takedown' ? HEAVY : 0) + Math.round(apart(m.keys[last], next.keys[0]) * REACH)) : 0, home = short(m.marks[last].b) / ms, away = short(m.marks[last].a) / ms, to = next ? Math.round(Math.max(away + 1, home - 8 - (KICKS.has(m.id) ? 0 : EARLY * (home - away)))) + soon : Math.ceil(short(m.total) / ms) + 2;
+      const soon = next ? Math.min(next.p === 'takedown' ? 34 : 26, LAP + (next.p === 'takedown' ? SHOOT : m.id === 'overhand' ? HEAVY : 0) + Math.round(apart(m.keys[last], next.keys[0]) * REACH)) : 0, home = short(m.marks[last].b) / ms, away = short(m.marks[last].a) / ms, to = next ? Math.round(Math.max(away + 1, home - 8 - (KICKS.has(m.id) ? 0 : EARLY * (home - away)))) + soon : Math.ceil(short(m.total) / ms) + 2;
       if (n) { const q = marks[marks.length - 1]; q.c = short(m.marks[1].a) + off; q.b = Math.min(q.b, q.c); q.a = Math.min(q.a, q.b); }
       m.keys.forEach((k, i) => { if (n && !i) return; const q = { a: short(m.marks[i].a), b: short(m.marks[i].b), c: short(m.marks[i].c) }; keys.push({ ...k, of: n, src: m.id, t: k.t && m.n, say: next ? 0 : k.say }); marks.push(i ? { a: q.a + off, b: q.b + off, c: q.c + off } : { a: 0, b: 0, c: q.c + off }); });
       parts.push({ m, from, to, at, own, lap: n ? lap : 0 }); at += to - from - soon; lap = soon;
